@@ -9,6 +9,7 @@ import { Audio } from './audio.js';
 import { Physics } from './physics.js';
 import { analyzeGesture, syntheticGesture } from './gesture.js';
 import { CloudUpdate } from './update.js';
+import { CityStreamer } from './streamer.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -29,7 +30,7 @@ const state = {
   victory: false,
 };
 
-let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics;
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer;
 let cloudUpdate;
 let introTime = 0;
 let frames = 0, fpsTime = 0, qualityStep = 0;
@@ -93,6 +94,7 @@ async function boot() {
     onPause: () => pauseGame(),
   });
   spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
+  streamer = new CityStreamer(city, player);
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {
@@ -295,7 +297,8 @@ function loop(t) {
     player.update(dt, state.paused);
     if (!state.paused) {
       world.update(dt, time);
-      city.update(dt);
+      city.update(dt, player.pos);
+      streamer?.update(dt);
       spells.update(dt);
       effects.update(dt);
       const sh = effects.shake.update(dt);

@@ -3,6 +3,8 @@ import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { ConvexHull } from '../vendor/math/ConvexHull.js';
 import { ArchBuilding, DEFS } from './buildings.js';
 import { RubbleField } from './rubble.js';
+import { materialOf } from './materials.js';
+import { Crowd } from './people.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const EPS = 1e-4;
@@ -70,6 +72,7 @@ export class City {
     this.shatterQueue = new Set();
     this.disassemblyPieces = new Set();
     this.rubble = new RubbleField(scene);
+    this.crowd = new Crowd(scene, fx, audio, 14);
 
     for (const b of this.buildings) {
       this.scene.add(b.root);
@@ -99,7 +102,7 @@ export class City {
       color: 0x000000, toneMapped: false,
     });
     const geo = new THREE.PlaneGeometry(1, 1);
-    const mesh = new THREE.InstancedMesh(geo, mat, this.buildings.length);
+    const mesh = new THREE.InstancedMesh(geo, mat, 256);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const m = new THREE.Matrix4();
     this.buildings.forEach((b, i) => {
@@ -110,11 +113,51 @@ export class City {
       );
       mesh.setMatrixAt(i, m);
     });
+    mesh.count = this.buildings.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
     mesh.renderOrder = 0;
     this.scene.add(mesh);
     this.contactShadows = mesh;
+  }
+
+  refreshContactShadows() {
+    const mesh = this.contactShadows;
+    if (!mesh) return;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    const m = new THREE.Matrix4();
+    this.buildings.forEach((b, i) => {
+      m.compose(
+        new THREE.Vector3(b.cx, b.baseY + 0.052, b.cz),
+        q,
+        new THREE.Vector3(b.w * 1.35, b.d * 1.35, 1)
+      );
+      if (i < mesh.instanceMatrix.count) mesh.setMatrixAt(i, m);
+    });
+    mesh.count = Math.min(this.buildings.length, mesh.instanceMatrix.count);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  addBuilding(def) {
+    const b = new ArchBuilding(def);
+    if (def.baseY !== undefined) {
+      b.baseY = def.baseY;
+      b.root.position.y = def.baseY;
+    }
+    b.fragments = [];
+    this.scene.add(b.root);
+    this.buildings.push(b);
+    this.spawnInitialFragment(b);
+    this.refreshContactShadows();
+    return b;
+  }
+
+  removeBuilding(b) {
+    for (const f of [...b.fragments]) this.destroyFragment(f, true);
+    this.scene.remove(b.root);
+    const i = this.buildings.indexOf(b);
+    if (i >= 0) this.buildings.splice(i, 1);
+    this.refreshContactShadows();
   }
 
   /* ------------------------------------------------------------------ */
@@ -171,6 +214,7 @@ export class City {
       damaged: this.buildingsHit.size,
       razed: this.cutCount,
       buildings: this.buildings.length,
+      peopleCut: this.crowd?.peopleCut || 0,
     };
   }
 
@@ -233,6 +277,8 @@ export class City {
       buildings: new Set(),
       impact: point.clone(),
       centers: [],
+      material: 'concrete',
+      peopleCuts: 0,
     };
     const snapshot = candidates.map((c) => c.f);
     for (const f of snapshot) {
@@ -243,26 +289,38 @@ export class City {
       result.pieces++;
       result.buildings.add(f.building);
       result.fragments.push(split.a, split.b);
+      const md = materialOf(f.building.material);
+      result.material = f.building.material || 'concrete';
       if (split.center) {
         result.centers.push(split.center);
         result.impact.lerp(split.center, 0.35);
         const edge = split.edgePoints || [];
         const step = Math.max(1, Math.floor(edge.length / 4));
         for (let i = 0; i < edge.length; i += step) {
-          this.fx.dust(edge[i], 0xb9a88e, 6, 1.6, { scale: 1.7, alpha: 1.1 });
-          this.fx.sparks(edge[i], 0xe4fbff, 3, 4);
+          this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
+          this.fx.sparks(edge[i], md.spark, 3, 4);
         }
-        this.fx.dust(split.center, 0xb9a88e, 12, 3.2, { scale: 2.2, alpha: 1.15 });
-        this.fx.sparks(split.center, 0xe4fbff, 8, 6);
+        this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
+        this.fx.sparks(split.center, md.spark, 8, 6);
       }
     }
 
+    const people = this.crowd?.cut(n, d, camera, reach, center, radius, sharpness);
+    if (people?.cuts) {
+      result.cuts += people.cuts;
+      result.peopleCuts += people.cuts;
+      if (people.center) result.impact.lerp(people.center, 0.45);
+      this.cutCount += people.cuts;
+      this.crowd.alarm(result.impact, 46);
+    }
+
     if (result.cuts > 0) {
-      this.audio?.cut?.(sharpness, result.buildings.size);
+      const md = materialOf(result.material);
+      this.audio?.cut?.(sharpness, result.buildings.size, result.material);
       this.audio?.boom?.();
       this.audio?.rumble?.();
-      this.fx.dust(result.impact, 0xb9a88e, 20, 4.6, { scale: 2.5, alpha: 1.2 });
-      this.fx.sparks(result.impact, 0xd9fbff, 18 + Math.floor(sharpness * 14), 8);
+      this.fx.dust(result.impact, md.dust, 20, 4.6, { scale: 2.5 * md.scale, alpha: 1.2 });
+      this.fx.sparks(result.impact, md.spark, 18 + Math.floor(sharpness * 14), 8);
       this.audio?.impact?.(0.28);
       for (const b of result.buildings) {
         this.buildingsHit.add(b.id);
@@ -476,9 +534,10 @@ export class City {
   }
   rebuildCaps(f, sharpness) {
     if (!f.capMat) {
+      const md = materialOf(f.building.material);
       f.capMat = new THREE.MeshBasicMaterial({
         map: CUT_TEX,
-        color: sharpness > 0.55 ? 0x958c7f : 0x7a7266,
+        color: md.cap,
         side: THREE.DoubleSide,
       });
     }
@@ -598,11 +657,12 @@ export class City {
     const center = box.getCenter(new THREE.Vector3());
 
     const pieces = this.cutIntoShatters(f);
-    this.fx.dust(center, 0xc0ad91, 22, 4.8, { scale: 2.6, alpha: 1.3 });
-    this.fx.sparks(center, 0xffcf96, 20, 8);
-    this.fx.flash(center, 0xffb070, 5, 0.22);
-    this.fx.flashLight(center, 0xffb070, 35, 0.28);
-    this.fx.shockwave(center, new THREE.Vector3(0, 1, 0), 0xffb070, 7, 0.5, 0.5);
+    const md = materialOf(f.building.material);
+    this.fx.dust(center, md.dust, 22, 4.8, { scale: 2.6 * md.scale, alpha: 1.3 });
+    this.fx.sparks(center, md.spark, 20, 8);
+    this.fx.flash(center, md.spark, 5, 0.22);
+    this.fx.flashLight(center, md.spark, 35, 0.28);
+    this.fx.shockwave(center, new THREE.Vector3(0, 1, 0), md.spark, 7, 0.5, 0.5);
     this.fx.shake.add(0.26);
     this.audio?.boom?.();
     this.audio?.chunkImpact?.(1);
@@ -679,7 +739,8 @@ export class City {
     const box = f.worldAABB.clone();
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    const count = Math.min(8, Math.max(3, 3 + Math.floor((size.x * size.z) / 28)));
+    const md = materialOf(f.building.material);
+    const count = Math.min(10, Math.max(3, Math.floor(md.chunks * 0.8) + Math.floor((size.x * size.z) / 28)));
     const b = f.building;
     const side = Math.random() * Math.PI * 2;
     const pileCenter = new THREE.Vector3(
@@ -687,15 +748,16 @@ export class City {
       0.55,
       b.cz + Math.sin(side) * b.d * 0.62
     );
-    this.rubble.spawn(pileCenter, new THREE.Vector3(1.7, 0.5, 1.7), count);
-    this.fx.dust(center, 0xbba98f, 12, 3.4, { scale: 2.1, alpha: 1.2 });
-    this.fx.sparks(center, 0xffd19a, 10, 7);
+    this.rubble.spawn(pileCenter, new THREE.Vector3(1.7, 0.5, 1.7), count, md.rubble, md.scale);
+    this.fx.dust(center, md.dust, 12, 3.4, { scale: 2.1 * md.scale, alpha: 1.2 });
+    this.fx.sparks(center, md.spark, 10, 7);
     this.destroyFragment(f, true);
   }
 
   /* ------------------------------------------------------------------ */
-  update(dt) {
+  update(dt, playerPos = null) {
     this.time += dt;
+    this.crowd.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
     let hasDynamic = false;
     for (const f of this.fragments) if (f.dynamic && !f.dead) { hasDynamic = true; break; }
     if (hasDynamic) this.physics.step(dt);
@@ -778,6 +840,7 @@ export class City {
     this.shatterQueue.clear();
     this.disassemblyPieces.clear();
     this.rubble.clear();
+    this.crowd.reset();
     for (const b of this.buildings) this.spawnInitialFragment(b);
   }
 }

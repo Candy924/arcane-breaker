@@ -130,12 +130,21 @@ export class Audio {
     }
   }
 
-  cut(sharpness = 0.5, blocks = 0) {
+  cut(sharpness = 0.5, blocks = 0, material = 'concrete') {
     if (!this.ready) return;
+    const f0 = material === 'glass' ? 4600 : material === 'metal' ? 3400
+      : material === 'wood' ? 760 : material === 'stone' ? 1500 : 1000 + sharpness * 2600;
     this.noise(0.13 + (1 - sharpness) * 0.12, 0.1 + sharpness * 0.07, {
-      type: 'bandpass', f0: 1000 + sharpness * 2600, f1: 380, Q: 1.6,
+      type: 'bandpass', f0, f1: material === 'glass' ? 1600 : 380, Q: 1.6,
     });
-    if (sharpness > 0.35) {
+    if (material === 'glass') {
+      this.tone(5200, 2600, 0.18, 0.03, 'triangle');
+      this.tone(3600, 1800, 0.12, 0.02, 'sine');
+    } else if (material === 'metal') {
+      this.tone(2800, 1200, 0.16, 0.035, 'square');
+    } else if (material === 'wood') {
+      this.tone(240, 90, 0.2, 0.05, 'sine');
+    } else if (sharpness > 0.35) {
       this.tone(1900 + sharpness * 2100, 1400, 0.07, 0.018 + sharpness * 0.02, 'triangle');
     }
     if (blocks > 12) this.tone(130, 48, 0.2, 0.04, 'sine');

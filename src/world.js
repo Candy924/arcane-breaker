@@ -44,6 +44,7 @@ function mulberry32(seed) {
    ============================================================ */
 export function heightAt(x, z) {
   const r = Math.hypot(x, z);
+  if (r > 200) return 0;
   const flat = 1 - smoothstep(100, 134, r);
   let h = (fbm(x * 0.018, z * 0.018, 3) - 0.44) * 15 * (1 - flat);
   h += (fbm(x * 0.055 + 9.2, z * 0.055 - 3.4, 2) - 0.5) * 2.6 * (1 - flat);
@@ -85,6 +86,7 @@ export class World {
     this.buildSky();
     this.buildLights();
     this.buildTerrain();
+    this.buildOuterGround();
     this.buildRoads();
     this.buildPlaza();
     this.buildProps();
@@ -356,6 +358,18 @@ export class World {
     ground.receiveShadow = true;
     this.ground = ground;
     sceneAdd(this.scene, ground);
+  }
+
+  buildOuterGround() {
+    const geo = new THREE.PlaneGeometry(4000, 4000, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x222826, roughness: 1, metalness: 0 });
+    const plane = new THREE.Mesh(geo, mat);
+    plane.position.y = -0.03;
+    plane.receiveShadow = false;
+    plane.castShadow = false;
+    plane.renderOrder = -1;
+    sceneAdd(this.scene, plane);
   }
 
   buildRoads() {

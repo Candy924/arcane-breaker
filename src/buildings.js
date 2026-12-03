@@ -261,6 +261,7 @@ export class ArchBuilding {
     this.d = def.vd * V;
     this.h = def.vh * V;
     this.style = STYLES[def.s % STYLES.length];
+    this.material = def.material || ['concrete', 'stone', 'wood', 'glass', 'metal'][def.s % 5];
     this.landmark = !!def.landmark;
     this.tower = !!def.tower;
     this.cut = false;
