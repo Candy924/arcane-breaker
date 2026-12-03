@@ -68,6 +68,7 @@ export class City {
     this.time = 0;
     this.bodyFragments = new Map();
     this.shatterQueue = new Set();
+    this.disassemblyPieces = new Set();
     this.rubble = new RubbleField(scene);
 
     for (const b of this.buildings) {
@@ -274,7 +275,7 @@ export class City {
   /* ------------------------------------------------------------------ */
   /* Split one fragment into two children                               */
   /* ------------------------------------------------------------------ */
-  sliceFragment(parent, nWorld, dWorld, worldPoint, sharpness, dir) {
+  sliceFragment(parent, nWorld, dWorld, worldPoint, sharpness, dir, internal = false) {
     const inv = parent.content.matrixWorld.clone().invert();
     const lp = new THREE.Plane(nWorld.clone(), -dWorld).applyMatrix4(inv);
     const nl = lp.normal.clone().normalize();
@@ -313,6 +314,7 @@ export class City {
     const other = this.makeChild(parent, split.pos, posPlanes, {
       anchored: posAnchor,
       outward: nWorld.clone().negate(),
+      cutNormal: nWorld.clone(),
       sharpness,
       dir,
       qParent,
@@ -320,6 +322,7 @@ export class City {
     const second = this.makeChild(parent, split.neg, negPlanes, {
       anchored: negAnchor,
       outward: nWorld,
+      cutNormal: nWorld.clone(),
       sharpness,
       dir,
       qParent,
@@ -334,8 +337,10 @@ export class City {
     other.building.fragments.push(other);
     second.building.fragments.push(second);
     this.fragments.push(other, second);
-    this.cutCount++;
-    other.building.cut = true;
+    if (!internal) {
+      this.cutCount++;
+      other.building.cut = true;
+    }
 
     const center = other.centerWorld.clone().add(second.centerWorld).multiplyScalar(0.5);
     return { a: other, b: second, center, edgePoints };
@@ -437,13 +442,24 @@ export class City {
       dirH.y = 0;
       if (dirH.lengthSq() < 0.01) dirH.set(0, 0, -1);
       dirH.normalize();
-      const push = parent.dynamic ? 0.2 : 0.45 + opts.sharpness * 0.45;
-      vx += outward.x * push + dirH.x * push * 0.7;
-      vy += Math.max(0.16, outward.y) * push * 0.25 + 0.04;
-      vz += outward.z * push + dirH.z * push * 0.7;
-      avx += (Math.random() - 0.5) * 0.18;
-      avy += (Math.random() - 0.5) * 0.14;
-      avz += (Math.random() - 0.5) * 0.18;
+      const cutN = (opts.cutNormal || new THREE.Vector3(0, 1, 0)).clone().normalize();
+      const gravityDir = new THREE.Vector3(0, -1, 0);
+      const slide = gravityDir.clone().addScaledVector(cutN, -gravityDir.dot(cutN));
+      const lateral = new THREE.Vector3(slide.x, 0, slide.z);
+      if (lateral.lengthSq() < 0.03) lateral.copy(outward).setY(0);
+      if (lateral.lengthSq() < 0.01) lateral.copy(dirH).setY(0);
+      if (lateral.lengthSq() < 0.01) lateral.set(0, 0, -1);
+      lateral.normalize();
+      const outwardH = outward.clone().setY(0);
+      if (outwardH.lengthSq() > 0.01) outwardH.normalize(); else outwardH.set(0, 0, 0);
+      const speed = parent.dynamic ? 0.7 : 1.8 + opts.sharpness * 1.2;
+      vx += lateral.x * speed + outwardH.x * 0.5;
+      vz += lateral.z * speed + outwardH.z * 0.5;
+      vy += Math.min(0, slide.y) * 0.3;
+      // Heavy pieces lean in the slide direction and slowly tip over.
+      avx += -lateral.z * 0.5 + (Math.random() - 0.5) * 0.08;
+      avy += (Math.random() - 0.5) * 0.1;
+      avz += lateral.x * 0.5 + (Math.random() - 0.5) * 0.08;
 
       f.body = this.physics.addPieceBox(centerWorld, safeHalf, clamp(vol * 42, 220, 60000), {
         vx, vy, vz, avx, avy, avz,
@@ -532,6 +548,7 @@ export class City {
   destroyFragment(f, removeVisual = true) {
     if (!f || f.dead) return;
     f.dead = true;
+    this.disassemblyPieces.delete(f);
     if (f.body) {
       this.bodyFragments.delete(f.body);
       this.physics.remove(f.body);
@@ -564,7 +581,7 @@ export class City {
   /* ------------------------------------------------------------------ */
   handleBodyImpact(body, intensity) {
     const f = this.bodyFragments.get(body);
-    if (!f || f.dead || !f.dynamic || f.shattered) return;
+    if (!f || f.dead || !f.dynamic || f.shattered || f.disassembling || f.noShatter) return;
     if (intensity < 2.0) return;
     if (this.time - f.born < 0.35) return;
     const minY = f.worldAABB?.min.y ?? body.position.y;
@@ -573,13 +590,96 @@ export class City {
   }
 
   shatterFragment(f) {
-    if (!f || f.dead || f.shattered) return;
+    if (!f || f.dead || f.shattered || f.disassembling) return;
     f.shattered = true;
+    f.disassembling = true;
     this.shatterQueue.delete(f);
+    const box = f.worldAABB.clone();
+    const center = box.getCenter(new THREE.Vector3());
+
+    const pieces = this.cutIntoShatters(f);
+    this.fx.dust(center, 0xc0ad91, 22, 4.8, { scale: 2.6, alpha: 1.3 });
+    this.fx.sparks(center, 0xffcf96, 20, 8);
+    this.fx.flash(center, 0xffb070, 5, 0.22);
+    this.fx.flashLight(center, 0xffb070, 35, 0.28);
+    this.fx.shockwave(center, new THREE.Vector3(0, 1, 0), 0xffb070, 7, 0.5, 0.5);
+    this.fx.shake.add(0.26);
+    this.audio?.boom?.();
+    this.audio?.chunkImpact?.(1);
+
+    if (pieces.length < 2) {
+      this.finishRubble(f);
+      return;
+    }
+
+    for (const p of pieces) {
+      if (!p || p.dead) continue;
+      p.disassembling = true;
+      p.shattered = true;
+      p.noShatter = true;
+      p.ruinAt = this.time + 1.15 + Math.random() * 0.35;
+      p.dustAt = this.time;
+      this.disassemblyPieces.add(p);
+      if (p.body) {
+        // The transient shards should fall apart, not explode off one another.
+        p.body.collisionFilterGroup = 2;
+        p.body.collisionFilterMask = ~2;
+        let dx = p.body.position.x - center.x;
+        let dy = (p.body.position.y - center.y) * 0.2;
+        let dz = p.body.position.z - center.z;
+        let len = Math.hypot(dx, dy, dz);
+        if (len < 0.01) {
+          dx = Math.random() - 0.5;
+          dy = 0;
+          dz = Math.random() - 0.5;
+          len = Math.hypot(dx, dy, dz);
+        }
+        dx /= len; dy /= len; dz /= len;
+        p.body.velocity.x += dx * 0.9;
+        p.body.velocity.z += dz * 0.9;
+        p.body.velocity.y += Math.max(0, dy) * 0.9 + 0.15;
+        p.body.angularVelocity.x += (Math.random() - 0.5) * 0.5;
+        p.body.angularVelocity.z += (Math.random() - 0.5) * 0.5;
+      }
+    }
+  }
+
+  /** Split a falling slab into 4 smaller chunks so it visibly comes apart. */
+  cutIntoShatters(f) {
+    let pieces = [f];
+    const center = f.centerWorld.clone();
+    const planes = [
+      {
+        n: new THREE.Vector3(Math.cos(Math.random() * Math.PI), THREE.MathUtils.randFloat(-0.18, 0.18), Math.sin(Math.random() * Math.PI)).normalize(),
+        p: center.clone(),
+      },
+      {
+        n: new THREE.Vector3(THREE.MathUtils.randFloat(-0.25, 0.25), 1, THREE.MathUtils.randFloat(-0.25, 0.25)).normalize(),
+        p: center.clone().add(new THREE.Vector3(0, THREE.MathUtils.randFloat(-1.6, 1.6), 0)),
+      },
+    ];
+    for (const plane of planes) {
+      const next = [];
+      for (const piece of pieces) {
+        if (!piece || piece.dead) continue;
+        const d = plane.n.dot(plane.p);
+        const split = this.sliceFragment(piece, plane.n, d, plane.p, 0.62, new THREE.Vector3(1, 0, 0), true);
+        if (split) next.push(split.a, split.b);
+        else if (!piece.dead) next.push(piece);
+      }
+      pieces = next;
+      if (!pieces.length) break;
+    }
+    return pieces.filter((p) => p && !p.dead);
+  }
+
+  finishRubble(f) {
+    if (!f || f.dead) return;
+    this.disassemblyPieces.delete(f);
     const box = f.worldAABB.clone();
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    const count = Math.min(12, Math.max(6, 5 + Math.floor((size.x * size.z) / 16)));
+    const count = Math.min(8, Math.max(3, 3 + Math.floor((size.x * size.z) / 28)));
     const b = f.building;
     const side = Math.random() * Math.PI * 2;
     const pileCenter = new THREE.Vector3(
@@ -587,17 +687,9 @@ export class City {
       0.55,
       b.cz + Math.sin(side) * b.d * 0.62
     );
-    const pileHalf = new THREE.Vector3(1.7, 0.5, 1.7);
-    this.rubble.spawn(pileCenter, pileHalf, count);
-    this.fx.dust(center, 0xbba98f, 28, 5.4, { scale: 2.9, alpha: 1.35 });
-    this.fx.sparks(center, 0xffd19a, 26, 10);
-    this.fx.flash(center, 0xffb070, 6, 0.24);
-    this.fx.flashLight(center, 0xffb070, 45, 0.3);
-    this.fx.shockwave(center, new THREE.Vector3(0, 1, 0), 0xffb070, 8, 0.55, 0.5);
-    this.fx.shake.add(0.34);
-    this.audio?.boom?.();
-    this.audio?.rumble?.();
-    this.audio?.chunkImpact?.(1);
+    this.rubble.spawn(pileCenter, new THREE.Vector3(1.7, 0.5, 1.7), count);
+    this.fx.dust(center, 0xbba98f, 12, 3.4, { scale: 2.1, alpha: 1.2 });
+    this.fx.sparks(center, 0xffd19a, 10, 7);
     this.destroyFragment(f, true);
   }
 
@@ -634,11 +726,26 @@ export class City {
       f.centerWorld.set(p.x, p.y, p.z);
       if (!f.shattered && this.time - f.born > 5.5) {
         this.shatterQueue.add(f);
+      } else if (!f.shattered && this.time - f.born > 0.8 && f.worldAABB.min.y < 0.75) {
+        this.shatterQueue.add(f);
       } else if (!f.shattered && this.time - f.born > 3 && f.body.sleepState === 2) {
         this.shatterQueue.add(f);
       }
     }
     for (const f of [...this.shatterQueue]) this.shatterFragment(f);
+    for (const f of [...this.disassemblyPieces]) {
+      if (f.dead) {
+        this.disassemblyPieces.delete(f);
+        continue;
+      }
+      if (this.time >= f.ruinAt) {
+        this.finishRubble(f);
+      } else if (this.time - f.dustAt > 0.2) {
+        f.dustAt = this.time;
+        this.fx.dust(f.centerWorld, 0xb7a58c, 4, 1.5, { scale: 1.5, alpha: 0.9 });
+        this.fx.sparks(f.centerWorld, 0xffc48e, 2, 3);
+      }
+    }
     this.rubble.update(dt);
     for (let i = this.cutGlows.length - 1; i >= 0; i--) {
       const g = this.cutGlows[i];
@@ -669,6 +776,7 @@ export class City {
     this.buildingsHit.clear();
     this.bodyFragments.clear();
     this.shatterQueue.clear();
+    this.disassemblyPieces.clear();
     this.rubble.clear();
     for (const b of this.buildings) this.spawnInitialFragment(b);
   }
