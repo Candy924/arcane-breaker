@@ -288,13 +288,9 @@ export class UI {
     ctx.clearRect(0, 0, this.width, this.height);
     this._drawSlashFx(dt);
     if (this.trailActive && this.trailPoints.length > 1) {
-      let len = 0;
-      for (let i = 1; i < this.trailPoints.length; i++) {
-        len += Math.hypot(
-          this.trailPoints[i].x - this.trailPoints[i - 1].x,
-          this.trailPoints[i].y - this.trailPoints[i - 1].y
-        );
-      }
+      const a = this.trailPoints[0];
+      const b = this.trailPoints[this.trailPoints.length - 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
       const reach = Math.min(MAX_REACH, Math.max(MIN_REACH, len * PX_TO_METERS));
       const el = this.$('draw-range');
       if (el) el.innerHTML = `咒距 <b>${Math.round(reach)}</b> m`;
@@ -309,7 +305,7 @@ export class UI {
     if (alpha <= 0) return;
 
     const n = pts.length;
-    const start = pts[Math.max(0, n - 170)];
+    const start = pts[0];
     const end = pts[n - 1];
 
     ctx.save();
@@ -322,9 +318,10 @@ export class UI {
     grad.addColorStop(0.8, 'rgba(220, 130, 255, 0.95)');
     grad.addColorStop(1, 'rgba(255, 255, 255, 1)');
 
+    // Preview is a straight sword-qi edge, not a curved freehand trail.
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
-    for (let i = Math.max(1, n - 170); i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.lineTo(end.x, end.y);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
