@@ -15,8 +15,8 @@ export class Physics {
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 12;
-    this.world.solver.tolerance = 0.001;
+    this.world.solver.iterations = 8;
+    this.world.solver.tolerance = 0.002;
 
     this.groundMaterial = new CANNON.Material('ground');
     this.stoneMaterial = new CANNON.Material('stone');
@@ -42,12 +42,58 @@ export class Physics {
     this.time = 0;
   }
 
-  addStaticBox(center, half) {
+  addStaticBox(center, half, quaternion = null, shapeOffset = null) {
     const body = new CANNON.Body({ mass: 0, material: this.stoneMaterial });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(half.x, half.y, half.z)));
+    const shape = new CANNON.Box(new CANNON.Vec3(half.x, half.y, half.z));
+    const offset = shapeOffset
+      ? new CANNON.Vec3(shapeOffset.x, shapeOffset.y, shapeOffset.z)
+      : new CANNON.Vec3(0, 0, 0);
+    body.addShape(shape, offset);
     body.position.set(center.x, center.y, center.z);
+    if (quaternion) body.quaternion.set(quaternion.x, quaternion.y, quaternion.z, quaternion.w);
     body.updateAABB();
     this.world.addBody(body);
+    return body;
+  }
+
+  addPieceBox(center, half, mass, opts = {}) {
+    const body = new CANNON.Body({
+      mass: Math.max(120, mass),
+      material: this.stoneMaterial,
+      position: new CANNON.Vec3(center.x, center.y, center.z),
+    });
+    const shape = new CANNON.Box(new CANNON.Vec3(half.x, half.y, half.z));
+    const offset = opts.shapeOffset
+      ? new CANNON.Vec3(opts.shapeOffset.x, opts.shapeOffset.y, opts.shapeOffset.z)
+      : new CANNON.Vec3(0, 0, 0);
+    body.addShape(shape, offset);
+    if (opts.quaternion) {
+      body.quaternion.set(opts.quaternion.x, opts.quaternion.y, opts.quaternion.z, opts.quaternion.w);
+    }
+    body.linearDamping = 0.025;
+    body.angularDamping = 0.12;
+    body.allowSleep = true;
+    body.sleepSpeedLimit = 0.4;
+    body.sleepTimeLimit = 1.8;
+    body.velocity.set(opts.vx || 0, opts.vy || 0, opts.vz || 0);
+    body.angularVelocity.set(
+      opts.avx ?? (Math.random() - 0.5) * 0.35,
+      opts.avy ?? (Math.random() - 0.5) * 0.35,
+      opts.avz ?? (Math.random() - 0.5) * 0.35
+    );
+    body.updateMassProperties();
+
+    body.addEventListener('collide', (event) => {
+      const impact = Math.abs(event.contact?.getImpactVelocityAlongNormal?.() || 0);
+      if (impact < 2.4) return;
+      const now = performance.now();
+      if (now - this._lastImpactSound < 110) return;
+      this._lastImpactSound = now;
+      this.onImpact?.(body.position, Math.min(18, impact), body);
+    });
+
+    this.world.addBody(body);
+    this.pieceBodies.add(body);
     return body;
   }
 
@@ -127,7 +173,14 @@ export class Physics {
   }
 
   step(dt) {
-    this.world.step(1 / 60, Math.min(dt, 0.05), 4);
+    this.accumulator = (this.accumulator || 0) + Math.min(dt, 0.06);
+    const fixed = 1 / 45;
+    let steps = 0;
+    while (this.accumulator >= fixed && steps < 2) {
+      this.world.step(fixed);
+      this.accumulator -= fixed;
+      steps++;
+    }
     this.time += dt;
   }
 }

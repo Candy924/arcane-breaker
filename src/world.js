@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 /* ============================================================
    Deterministic noise helpers
@@ -94,7 +95,122 @@ export class World {
     this.buildIslands();
     this.buildClouds();
     this.buildMotes();
+    this.mergeStaticScenery();
     this.scene.fog = new THREE.FogExp2(0x39324d, 0.0042);
+  }
+
+  /**
+   * Most scenery never moves. Batch static opaque meshes by material so the
+   * renderer sees dozens of draw calls instead of hundreds. Animated objects
+   * (floating islands, banners, obelisk orbs, crystal, motes) are marked and
+   * left alone; transparent/additive layers and instanced foliage are skipped.
+   */
+  mergeStaticScenery() {
+    for (const a of this.animated) {
+      a.obj?.traverse?.((o) => { o.userData.noMerge = true; });
+    }
+    for (const o of [this.crystal, this.crystalHalo, this.beacon, this.runeRing, this.motes]) {
+      o?.traverse?.((c) => { c.userData.noMerge = true; });
+    }
+
+    const buckets = new Map();
+    const mergedMeshes = [];
+    const vcStandard = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.05 });
+    const vcBasic = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const vcAdditive = new Map();
+    this.scene.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+      if (o.userData.noMerge) return;
+      let p = o.parent;
+      while (p) {
+        if (p.userData?.noMerge) return;
+        p = p.parent;
+      }
+      const mat = o.material;
+      if (!mat || Array.isArray(mat) || mat.isShaderMaterial) return;
+      if (mat.side === THREE.BackSide) return;
+      const pos = o.geometry?.attributes?.position;
+      if (!pos || pos.count > 18000) return;
+
+      const canVC = !mat.transparent && !mat.map && !mat.alphaMap && !mat.vertexColors
+        && !(mat.emissive && mat.emissive.getHex() !== 0 && mat.emissiveIntensity > 0.03);
+      const canAdditive = mat.transparent && mat.blending === THREE.AdditiveBlending
+        && !mat.map && !mat.alphaMap && mat.opacity > 0.02;
+      let key;
+      if (canVC && mat.isMeshBasicMaterial) key = 'vc-basic';
+      else if (canVC && mat.isMeshStandardMaterial) key = 'vc-standard';
+      else if (canAdditive) {
+        key = `vc-add:${mat.side}:${mat.depthWrite ? 1 : 0}:${o.renderOrder || 0}`;
+        if (!vcAdditive.has(key)) {
+          vcAdditive.set(key, new THREE.MeshBasicMaterial({
+            vertexColors: true, transparent: true, opacity: 1,
+            blending: THREE.AdditiveBlending, depthWrite: mat.depthWrite,
+            side: mat.side, toneMapped: false,
+          }));
+        }
+      } else key = `${mat.uuid}:${mat.transparent ? 't' : 'o'}:${o.renderOrder || 0}`;
+
+      if (!buckets.has(key)) {
+        buckets.set(key, {
+          material: key === 'vc-standard' ? vcStandard : key === 'vc-basic' ? vcBasic : vcAdditive.get(key) || mat,
+          geos: [], meshes: [], cast: false, receive: false,
+          vertexColor: key === 'vc-standard' || key === 'vc-basic' || !!vcAdditive.get(key),
+          additive: !!vcAdditive.get(key),
+          renderOrder: o.renderOrder || 0,
+        });
+      }
+      o.updateWorldMatrix(true, false);
+      let g = o.geometry.clone();
+      if (g.index) g = g.toNonIndexed();
+      g.applyMatrix4(o.matrixWorld);
+      if (!g.getAttribute('uv')) {
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      if (!g.getAttribute('normal')) g.computeVertexNormals();
+      const b = buckets.get(key);
+      if (b.vertexColor) {
+        const c = new THREE.Color(mat.color || 0xffffff);
+        if (b.additive) c.multiplyScalar(mat.opacity);
+        const n = g.attributes.position.count;
+        const colors = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+          colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      }
+      b.geos.push(g);
+      b.meshes.push(o);
+      b.cast = b.cast || o.castShadow;
+      b.receive = b.receive || o.receiveShadow;
+    });
+
+    for (const b of buckets.values()) {
+      if (b.geos.length < 2) {
+        for (const g of b.geos) g.dispose();
+        continue;
+      }
+      try {
+        const merged = mergeGeometries(b.geos, false);
+        for (const g of b.geos) g.dispose();
+        if (!merged) continue;
+        const mesh = new THREE.Mesh(merged, b.material);
+        mesh.castShadow = false;
+        mesh.receiveShadow = b.receive;
+        mesh.renderOrder = b.material.transparent ? 1 : 0;
+        mesh.frustumCulled = false;
+        this.scene.add(mesh);
+        mergedMeshes.push(...b.meshes);
+      } catch {
+        for (const g of b.geos) g.dispose();
+      }
+    }
+    for (const o of mergedMeshes) o.parent?.remove(o);
+
+    // World scenery is expensive in the shadow pass and barely visible there.
+    // Keep shadows for the buildings (added later), not for every prop.
+    this.scene.traverse((o) => {
+      if (o.isMesh) o.castShadow = false;
+    });
   }
 
   buildSky() {
@@ -126,10 +242,10 @@ export class World {
           vec3 col = mix(uHorizon, uMid, smoothstep(-0.06, 0.24, h));
           col = mix(col, uTop, smoothstep(0.16, 0.9, h));
           float sd = max(dot(dir, normalize(uSunDir)), 0.0);
-          col += uSun * pow(sd, 260.0) * 2.2;
-          col += uSun * pow(sd, 7.0) * 0.22;
+          col += uSun * smoothstep(0.9986, 0.9998, sd) * 2.2;
+          col += uSun * pow(sd, 8.0) * 0.22;
           float band = sin(dir.x * 6.0 + dir.z * 4.0 + dir.y * 16.0) * 0.5 + 0.5;
-          band = smoothstep(0.62, 1.0, band);
+          band = smoothstep(0.64, 1.0, band);
           col += vec3(0.10, 0.07, 0.14) * band * smoothstep(0.02, 0.3, h) * (1.0 - smoothstep(0.4, 0.8, h));
           gl_FragColor = vec4(col, 1.0);
         }
@@ -187,7 +303,7 @@ export class World {
     const sun = new THREE.DirectionalLight(0xffc69a, 2.7);
     sun.position.set(-62, 78, -96);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 20;
     sun.shadow.camera.far = 260;
     sun.shadow.camera.left = -95;

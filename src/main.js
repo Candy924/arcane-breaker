@@ -14,6 +14,9 @@ const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
 const DEMO = params.get('demo');
 const QUALITY = params.get('quality');
+const HIGH_QUALITY = QUALITY === 'high';
+const LOW_QUALITY = QUALITY === 'low';
+const ANTIALIAS = params.get('aa') !== '0';
 const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,7 +32,7 @@ const state = {
 let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics;
 let cloudUpdate;
 let introTime = 0;
-let frames = 0, fpsTime = 0, lowFpsChecked = false;
+let frames = 0, fpsTime = 0, qualityStep = 0;
 let focusCrystal = null;
 let focusRing = null;
 let victoryTimer = 0;
@@ -39,12 +42,14 @@ boot();
 async function boot() {
   const canvas = document.getElementById('scene');
   renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, powerPreference: 'high-performance', stencil: false,
+    canvas, antialias: ANTIALIAS, powerPreference: 'high-performance', stencil: false,
   });
-  renderer.setPixelRatio(QUALITY === 'low' || IS_TOUCH ? 1 : Math.min(window.devicePixelRatio || 1, 1.65));
+  const baseRatio = LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
+  renderer.setPixelRatio(baseRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = QUALITY !== 'low' && !IS_TOUCH;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = HIGH_QUALITY && !IS_TOUCH;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  if (!HIGH_QUALITY) document.body.classList.add('perf');
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -316,17 +321,20 @@ function loop(t) {
 
   frames++;
   fpsTime += dt;
-  if (fpsTime > 4) {
+  if (fpsTime > 2.4) {
     const fps = frames / fpsTime;
-    if (!lowFpsChecked && fps < 32 && QUALITY !== 'low') {
-      lowFpsChecked = true;
-      renderer.setPixelRatio(1);
+    if (qualityStep < 2 && fps < 52) {
+      qualityStep++;
+      const target = qualityStep === 1 ? 0.65 : 0.55;
+      renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), target));
       renderer.shadowMap.enabled = false;
-      ui.toast('已切換至效能模式', '降低陰影與解析度');
+      document.body.classList.add('perf');
+      if (qualityStep === 1 && fps < 46) {
+        ui.toast('已開啟效能模式', '降低解析度與陰影，讓斬擊保持流暢');
+      }
     }
     frames = 0;
     fpsTime = 0;
-    lowFpsChecked = true;
   }
 }
 

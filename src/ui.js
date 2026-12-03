@@ -9,6 +9,7 @@ export class UI {
     this.$ = (id) => document.getElementById(id);
     this.fx = this.$('fx');
     this.ctx = this.fx.getContext('2d');
+    this.fx.style.display = 'none';
     this.trailPoints = [];
     this.trailActive = false;
     this.trailFade = 0;
@@ -22,6 +23,7 @@ export class UI {
     this.introHidden = false;
     this._resize();
     window.addEventListener('resize', () => this._resize());
+    this._overlayDirty = false;
   }
 
   _resize() {
@@ -82,6 +84,8 @@ export class UI {
     this.slashFx = null;
     this.trailFade = 0;
     this.ctx.clearRect(0, 0, this.width, this.height);
+    this.fx.style.display = 'none';
+    this._overlayDirty = false;
   }
 
   updateStats(stats) {
@@ -270,6 +274,17 @@ export class UI {
 
   drawTrail(dt) {
     const ctx = this.ctx;
+    const needsOverlay = this.trailActive || this.trailFade > 0 || !!this.slashFx;
+    if (!needsOverlay) {
+      if (this._overlayDirty) {
+        ctx.clearRect(0, 0, this.width, this.height);
+        this.fx.style.display = 'none';
+        this._overlayDirty = false;
+      }
+      return;
+    }
+    this.fx.style.display = 'block';
+    this._overlayDirty = true;
     ctx.clearRect(0, 0, this.width, this.height);
     this._drawSlashFx(dt);
     if (this.trailActive && this.trailPoints.length > 1) {

@@ -1,4 +1,4 @@
-# 魔法破壞者 · ARCANE BREAKER v0.4
+# 魔法破壞者 · ARCANE BREAKER v0.4.1
 
 一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
 
@@ -63,7 +63,7 @@ python -m http.server 4173 --bind 127.0.0.1
 | 右下「跳」 | 跳躍 |
 | 右下「II」 | 暫停 |
 
-> 建議橫向遊玩。手機預設關閉陰影、pixelRatio=1，以換取幀數。
+> 建議橫向遊玩。手機預設關閉即時陰影、pixelRatio=0.75，以換取幀數。
 
 ---
 
@@ -191,14 +191,28 @@ magic-openworld/
 
 ---
 
-## 效能
+## 效能（v0.4.1）
 
-- 手機：關閉 shadow map、pixelRatio=1、簡化 HUD。
-- 桌面：shadow map + 1.65 DPR 上限。
-- Fragment 只複製建築可見網格；材質裁切在 GPU。
-- Cap 只建立平面多邊形，不重建整棟幾何。
-- 凸點雲在 fragment 建立時 cache `ConvexHull`，切割與 cap 共用。
-- 自適應：4 秒後若 FPS < 32，自動關閉陰影與降低 pixelRatio。
+預設是 **效能模式**；想要即時陰影可加 `?quality=high`。
+
+- 建築：把牆體、簷口、屋頂、門、壁柱合併成 **1 個 vertex-color mesh**；19 棟窗戶各自合併成 **1 個 InstancedMesh**。每棟從 8 draw calls 降到 2。
+- 世界：靜態 opaque / additive 裝飾按材質批次合併；40+ 條道路、攤位、岩石、燈柱不再各自 draw call。
+- 切割：同一 fragment 的所有封口 cap 合併成 1 個 mesh，所有發光刀痕合併成 1 個 mesh。
+- 物理：fragment 用 **box collider**（不是 convex hull）＋固定 45Hz step；9 個掉落件時 CPU 從 ~35ms/幀降到 ~1ms。
+- 渲染：預設 pixelRatio 0.75、無即時 shadow map、PCF 1024 只在 `quality=high` 開啟；加入便宜的建築接觸陰影。
+- Overlay：移除全螢幕 `mix-blend-mode`；閒置時完全跳過 2D 刀光 canvas 的 clear/draw。
+- 自適應：每 2.4 秒量 FPS；<52 降到 0.65，仍不足再降到 0.55，並關閉即時陰影。
+
+實測（Intel Iris Xe / ANGLE D3D11 / Chrome headless，1600×900）：
+
+| 場景 | 之前 | 現在 |
+|---|---:|---:|
+| 開場站立城市 | ~28 FPS | **~60 FPS** |
+| 連續切 9 刀（28 fragments） | ~16 FPS | **~47–55 FPS** |
+| Draw calls（開場） | 425 | **170** |
+
+> 數字會因裝置而異；重點是 draw call 與物理成本的結構性下降。`?quality=high` 會回到即時陰影與 1.35 DPR；`?quality=low` 再降一階；`?aa=0` 關閉 MSAA。
+
 - 切割次數越多，fragment 越多；「無限」是邏輯上不設上限，實際仍受裝置效能限制。
 
 ---
@@ -214,7 +228,7 @@ __game.reset()
 __game.menu()
 ```
 
-`?auto=1` 跳過開場；`?quality=low` 強制低畫質。
+`?auto=1` 跳過開場；`?quality=high` 開啟即時陰影與高解析度；`?quality=low` 強制低畫質；`?aa=0` 關閉 MSAA。
 
 ---
 

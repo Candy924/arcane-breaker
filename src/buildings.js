@@ -166,6 +166,36 @@ function makeWindowTexture(lit) {
 const WINDOW_DARK_TEX = makeWindowTexture(false);
 const WINDOW_LIT_TEX = makeWindowTexture(true);
 
+function makeNeutralWindowTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#d8d0c4';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(60,54,48,0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(6, 6, size - 12, size - 12);
+  const gx = 14, gy = 12, gw = size - 28, gh = size - 24;
+  const g = ctx.createLinearGradient(gx, gy, gx, gy + gh);
+  g.addColorStop(0, 'rgba(255,255,255,0.92)');
+  g.addColorStop(0.45, 'rgba(190,205,215,0.55)');
+  g.addColorStop(1, 'rgba(120,140,155,0.28)');
+  ctx.fillStyle = g;
+  ctx.fillRect(gx, gy, gw, gh);
+  ctx.fillStyle = '#d8d0c4';
+  ctx.fillRect(size / 2 - 2, gy, 4, gh);
+  ctx.fillRect(gx, size / 2 - 2, gw, 4);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(gx, gy, gw, gh);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+const WINDOW_NEUTRAL_TEX = makeNeutralWindowTexture();
+
 /* ============================================================
    Geometry helpers
    ============================================================ */
@@ -343,7 +373,67 @@ export class ArchBuilding {
     this.buildWindows();
     this.buildRoof(tiers);
     this.buildDoor();
+    this.mergeOpaqueParts();
     this.root.updateMatrixWorld(true);
+  }
+
+  /**
+   * The façade, cornices, roof, door and pilasters used to be separate meshes.
+   * Bake their material colours into vertex colours and merge them into one
+   * draw call. Windows stay instanced; the glowing lintel stays separate.
+   */
+  mergeOpaqueParts() {
+    const meshes = [];
+    for (const child of this.root.children) {
+      if (!child.isMesh || child.isInstancedMesh) continue;
+      if (child.material?.transparent) continue;
+      meshes.push(child);
+    }
+    if (meshes.length < 2) return;
+
+    const geos = [];
+    for (const mesh of meshes) {
+      mesh.updateMatrix();
+      let g = mesh.geometry.clone();
+      if (g.index) g = g.toNonIndexed();
+      g.applyMatrix4(mesh.matrix);
+      if (!g.getAttribute('uv')) {
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      const color = new THREE.Color(mesh.material?.color || 0xffffff);
+      const n = g.attributes.position.count;
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        colors[i * 3] = color.r;
+        colors[i * 3 + 1] = color.g;
+        colors[i * 3 + 2] = color.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geos.push(g);
+    }
+
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) return;
+
+    const material = new THREE.MeshStandardMaterial({
+      map: CONCRETE_TEX,
+      bumpMap: CONCRETE_TEX,
+      bumpScale: 0.025,
+      vertexColors: true,
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.06,
+    });
+    const opaque = new THREE.Mesh(merged, material);
+    opaque.castShadow = opaque.receiveShadow = true;
+    this.root.add(opaque);
+
+    for (const mesh of meshes) {
+      this.root.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material?.dispose();
+    }
   }
 
   buildWindows() {
@@ -423,26 +513,23 @@ export class ArchBuilding {
     }
 
     const plane = new THREE.PlaneGeometry(1, 1);
-    if (darkMatrices.length) {
-      const darkMat = new THREE.MeshStandardMaterial({
-        map: WINDOW_DARK_TEX, color: 0xffffff, roughness: 0.16, metalness: 0.62,
-        emissive: 0x0a141c, emissiveIntensity: 0.6,
-      });
-      const mesh = new THREE.InstancedMesh(plane, darkMat, darkMatrices.length);
-      darkMatrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      this.root.add(mesh);
+    const all = [];
+    for (const m of darkMatrices) {
+      all.push({ m, color: new THREE.Color(0x1c2731) });
     }
-    if (litMatrices.length) {
-      const litMat = new THREE.MeshBasicMaterial({
-        map: WINDOW_LIT_TEX, color: 0xffffff, toneMapped: false,
+    for (let i = 0; i < litMatrices.length; i++) {
+      all.push({ m: litMatrices[i], color: litColors[i] });
+    }
+    if (all.length) {
+      const windowMat = new THREE.MeshBasicMaterial({
+        map: WINDOW_NEUTRAL_TEX,
+        color: 0xffffff,
+        toneMapped: false,
       });
-      const mesh = new THREE.InstancedMesh(plane, litMat, litMatrices.length);
-      litMatrices.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, litColors[i]);
+      const mesh = new THREE.InstancedMesh(plane, windowMat, all.length);
+      all.forEach((entry, i) => {
+        mesh.setMatrixAt(i, entry.m);
+        mesh.setColorAt(i, entry.color);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

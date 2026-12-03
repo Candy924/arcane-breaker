@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { ConvexHull } from '../vendor/math/ConvexHull.js';
 import { ArchBuilding, DEFS } from './buildings.js';
 
@@ -72,6 +73,43 @@ export class City {
       b.cut = false;
       this.spawnInitialFragment(b);
     }
+    this.buildContactShadows();
+  }
+
+  buildContactShadows() {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5);
+    g.addColorStop(0, 'rgba(0,0,0,0.55)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.32)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, opacity: 0.7,
+      color: 0x000000, toneMapped: false,
+    });
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const mesh = new THREE.InstancedMesh(geo, mat, this.buildings.length);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    const m = new THREE.Matrix4();
+    this.buildings.forEach((b, i) => {
+      m.compose(
+        new THREE.Vector3(b.cx, b.baseY + 0.052, b.cz),
+        q,
+        new THREE.Vector3(b.w * 1.35, b.d * 1.35, 1)
+      );
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 0;
+    this.scene.add(mesh);
+    this.contactShadows = mesh;
   }
 
   /* ------------------------------------------------------------------ */
@@ -81,10 +119,10 @@ export class City {
     const points = b.hullPoints.map((p) => p.clone());
     const hull = makeHull(points);
     const box = boxOf(points);
-    const centerLocal = centroidOf(points);
+    const size = box.getSize(new THREE.Vector3());
+    const centerLocal = box.getCenter(new THREE.Vector3());
     const centerWorld = centerLocal.clone().add(b.root.position);
-    const worldPoints = points.map((p) => p.clone().add(b.root.position));
-    const body = this.physics.addStaticHull(worldPoints, centerWorld);
+    const body = this.physics.addStaticBox(centerWorld, size.clone().multiplyScalar(0.5));
     const f = {
       id: this.nextFragmentId++,
       building: b,
@@ -294,6 +332,7 @@ export class City {
     if (!hull) return null;
 
     const centroid = centroidOf(points);
+    const shapeOffset = box.getCenter(new THREE.Vector3()).sub(centroid);
     const qParent = opts.qParent || new THREE.Quaternion();
     let sep = new THREE.Vector3();
     if (!opts.anchored) {
@@ -312,8 +351,9 @@ export class City {
     this.scene.add(group);
     group.updateMatrixWorld(true);
 
-    const localPlanes = planes.map((p) => new THREE.Plane(p.n.clone(), -p.d));
-    const worldPlanes = localPlanes.map(() => new THREE.Plane());
+    const activePlanes = prunePlanes(points, planes);
+    const localPlanes = activePlanes.map((p) => new THREE.Plane(p.n.clone(), -p.d));
+    const worldPlanes = activePlanes.map(() => new THREE.Plane());
     const materials = content.materials;
     for (const m of materials) {
       m.clippingPlanes = worldPlanes;
@@ -332,7 +372,7 @@ export class City {
       building: parent.building,
       points,
       hull,
-      planes,
+      planes: activePlanes,
       localPlanes,
       worldPlanes,
       materials,
@@ -355,7 +395,6 @@ export class City {
     this.rebuildCaps(f, opts.sharpness);
     this.updateFragmentBox(f);
 
-    const worldPoints = points.map((p) => parent.content.localToWorld(p.clone()).add(sep));
     const vol = Math.max(0.5, size.x * size.y * size.z);
 
     if (f.dynamic) {
@@ -382,12 +421,13 @@ export class City {
       avy += (Math.random() - 0.5) * 0.2;
       avz += (Math.random() - 0.5) * 0.24;
 
-      f.body = this.physics.addPieceHull(worldPoints, centerWorld, clamp(vol * 42, 220, 60000), {
+      f.body = this.physics.addPieceBox(centerWorld, size.clone().multiplyScalar(0.5), clamp(vol * 42, 220, 60000), {
         vx, vy, vz, avx, avy, avz,
         quaternion: qParent,
+        shapeOffset,
       });
     } else {
-      f.body = this.physics.addStaticHull(worldPoints, centerWorld, qParent);
+      f.body = this.physics.addStaticBox(centerWorld, size.clone().multiplyScalar(0.5), qParent, shapeOffset);
     }
 
     this.onFragment?.(f, parent);
@@ -397,35 +437,52 @@ export class City {
     if (!f.capMat) {
       f.capMat = new THREE.MeshBasicMaterial({
         map: CUT_TEX,
-        color: sharpness > 0.55 ? 0xd0cac1 : 0xaaa49b,
+        color: sharpness > 0.55 ? 0x958c7f : 0x7a7266,
         side: THREE.DoubleSide,
       });
     }
+    const capGeos = [];
+    const edgeGeos = [];
     for (const plane of f.planes) {
       const poly = planeHullPolygon(f.points, plane.n, plane.d, f.hull);
       if (!poly || poly.length < 3) continue;
       const delta = plane.n.clone().multiplyScalar(-0.006);
       const pts = poly.map((p) => p.clone().add(delta));
-      const geo = makePolygonGeometry(pts, plane.n);
-      const mesh = new THREE.Mesh(geo, f.capMat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.renderOrder = 1;
-      f.content.add(mesh);
-
-      const edgeGeo = new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(pts.concat([pts[0]]), true), 48, 0.018, 3, true
+      capGeos.push(makePolygonGeometry(pts, plane.n));
+      const edge = new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(pts.concat([pts[0]]), true), 40, 0.018, 3, true
       );
-      const edgeMat = new THREE.MeshBasicMaterial({
-        color: 0xe6ffff, transparent: true, opacity: 0.35 + sharpness * 0.55,
-        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false,
-      });
-      const edge = new THREE.Mesh(edgeGeo, edgeMat);
-      edge.renderOrder = 3;
-      f.content.add(edge);
-      f.caps.push({ mesh, geo, edge, edgeGeo, edgeMat });
-      this.cutGlows.push({ mat: edgeMat, life: 1.56, max: 1.56 });
+      if (edge.index) edgeGeos.push(edge.toNonIndexed());
+      else edgeGeos.push(edge);
+      if (edge.index) edge.dispose();
     }
+    if (!capGeos.length) return;
+
+    const capGeo = mergeGeometries(capGeos, false);
+    for (const g of capGeos) g.dispose();
+    const edgeGeo = mergeGeometries(edgeGeos, false);
+    for (const g of edgeGeos) g.dispose();
+    if (!capGeo || !edgeGeo) {
+      capGeo?.dispose();
+      edgeGeo?.dispose();
+      return;
+    }
+
+    const mesh = new THREE.Mesh(capGeo, f.capMat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 1;
+    f.content.add(mesh);
+
+    const edgeMat = new THREE.MeshBasicMaterial({
+      color: 0xe6ffff, transparent: true, opacity: 0.35 + sharpness * 0.55,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false,
+    });
+    const edgeMesh = new THREE.Mesh(edgeGeo, edgeMat);
+    edgeMesh.renderOrder = 3;
+    f.content.add(edgeMesh);
+    f.caps.push({ mesh, geo: capGeo, edge: edgeMesh, edgeGeo, edgeMat });
+    this.cutGlows.push({ mat: edgeMat, life: 1.56, max: 1.56 });
   }
 
   updateFragmentPlanes(f) {
@@ -724,6 +781,22 @@ function boxOf(points) {
   const box = new THREE.Box3();
   for (const p of points) box.expandByPoint(p);
   return box;
+}
+
+/** Drop inherited half-spaces that no longer touch the fragment. */
+function prunePlanes(points, planes) {
+  if (planes.length <= 1) return planes;
+  const out = [];
+  for (const pl of planes) {
+    let min = Infinity;
+    for (const p of points) {
+      const s = pl.n.dot(p) - pl.d;
+      if (s < min) min = s;
+      if (min <= 0.02) break;
+    }
+    if (min <= 0.02) out.push(pl);
+  }
+  return out.length ? out : planes;
 }
 
 function centroidOf(points) {
