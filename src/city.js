@@ -6,6 +6,7 @@ import { RubbleField } from './rubble.js';
 import { materialOf } from './materials.js';
 import { Crowd } from './people.js';
 import { Traffic } from './traffic.js';
+import { StreetProps } from './streetprops.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const EPS = 1e-4;
@@ -77,6 +78,7 @@ export class City {
     this.rubble = new RubbleField(scene);
     this.crowd = new Crowd(scene, fx, audio, 14);
     this.traffic = new Traffic(scene, fx, audio, 30);
+    this.street = new StreetProps(scene, fx, audio, 22);
 
     for (const b of this.buildings) {
       this.scene.add(b.root);
@@ -360,6 +362,11 @@ export class City {
         if (cars.center) result.impact.lerp(cars.center, 0.45);
         this.cutCount += cars.cuts;
       }
+      const props = this.street?.cut(n, d, camera, reach, center, radius, sharpness);
+      if (props?.cuts) {
+        result.cuts += props.cuts;
+        this.cutCount += props.cuts;
+      }
       result.delayed = true;
       result.arrivalSpeed = arrivalSpeed;
       result.flightTime = maxDelay;
@@ -405,6 +412,11 @@ export class City {
       result.carsCuts = (result.carsCuts || 0) + cars.cuts;
       if (cars.center) result.impact.lerp(cars.center, 0.45);
       this.cutCount += cars.cuts;
+    }
+    const props = this.street?.cut(n, d, camera, reach, center, radius, sharpness);
+    if (props?.cuts) {
+      result.cuts += props.cuts;
+      this.cutCount += props.cuts;
     }
 
     if (result.cuts > 0) {
@@ -880,6 +892,7 @@ export class City {
     this.time += dt;
     this.crowd.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
     this.traffic.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
+    this.street.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
     for (let i = this.pendingCuts.length - 1; i >= 0; i--) {
       if (this.time >= this.pendingCuts[i].at) {
         const pc = this.pendingCuts.splice(i, 1)[0];
@@ -971,6 +984,7 @@ export class City {
     this.rubble.clear();
     this.crowd.reset();
     this.traffic.reset();
+    this.street.reset();
     for (const b of this.buildings) this.spawnInitialFragment(b);
   }
 }

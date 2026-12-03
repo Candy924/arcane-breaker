@@ -387,6 +387,14 @@ export class World {
     ctx.fillRect(size - road, 0, road, size);
     ctx.fillStyle = '#343a3f';
     ctx.fillRect(road, road, size - road * 2, size - road * 2);
+    ctx.strokeStyle = 'rgba(120,126,130,0.16)';
+    ctx.lineWidth = 1;
+    for (let x = road; x < size - road; x += 26) {
+      ctx.beginPath(); ctx.moveTo(x, road); ctx.lineTo(x, size - road); ctx.stroke();
+    }
+    for (let y = road; y < size - road; y += 26) {
+      ctx.beginPath(); ctx.moveTo(road, y); ctx.lineTo(size - road, y); ctx.stroke();
+    }
     ctx.fillStyle = '#6b7076';
     ctx.fillRect(road - 4, 0, 4, size);
     ctx.fillRect(size - road, 0, 4, size);

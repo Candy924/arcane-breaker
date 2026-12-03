@@ -162,7 +162,7 @@ export class HandGestureCamera {
     if (dist > Math.min(window.innerWidth, window.innerHeight) * 0.06 && dt > 45 && dt < 620) {
       this.armed = false;
       this.cooldown = 750;
-      const pts = this.history.map((p) => ({ x: p.x, y: p.y }));
+      const pts = this.history.map((p) => ({ x: p.x, y: p.y, t: p.t }));
       this.onSwipe(pts);
       this.onStatus('手勢斬擊！', 'ready');
     }

@@ -71,7 +71,7 @@ async function boot() {
   renderer.localClippingEnabled = true;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 700);
+  camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.08, 700);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
