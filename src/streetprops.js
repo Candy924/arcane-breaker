@@ -86,6 +86,13 @@ export class StreetProps {
         this.items[i] = item;
       }
       this.place(item, new THREE.Vector3(0, 0, 64));
+      if (i < 4) {
+        const spots = [[-8, 0, 51], [8, 0, 43], [-8, 0, 29], [8, 0, 21]];
+        item.x = spots[i][0]; item.z = spots[i][2];
+        item.axis = 'z'; item.line = item.x; item.pos = item.z;
+        item.mesh.position.set(item.x, 0, item.z);
+        item.mesh.rotation.y = 0;
+      }
     }
   }
 

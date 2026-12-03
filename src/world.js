@@ -86,7 +86,6 @@ export class World {
     this.buildProps();
     this.buildTrees();
     this.buildRocks();
-    this.buildLamps();
     this.buildClouds();
     this.buildMotes();
     this.mergeStaticScenery();
@@ -373,51 +372,55 @@ export class World {
   }
 
   buildRoadGrid() {
-    const size = 512;
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#252b30';
-    ctx.fillRect(0, 0, size, size);
-    const road = 98;
-    ctx.fillStyle = '#181d22';
-    ctx.fillRect(0, 0, size, road);
-    ctx.fillRect(0, size - road, size, road);
-    ctx.fillRect(0, 0, road, size);
-    ctx.fillRect(size - road, 0, road, size);
-    ctx.fillStyle = '#343a3f';
-    ctx.fillRect(road, road, size - road * 2, size - road * 2);
-    ctx.strokeStyle = 'rgba(120,126,130,0.16)';
-    ctx.lineWidth = 1;
-    for (let x = road; x < size - road; x += 26) {
-      ctx.beginPath(); ctx.moveTo(x, road); ctx.lineTo(x, size - road); ctx.stroke();
-    }
-    for (let y = road; y < size - road; y += 26) {
-      ctx.beginPath(); ctx.moveTo(road, y); ctx.lineTo(size - road, y); ctx.stroke();
-    }
-    ctx.fillStyle = '#6b7076';
-    ctx.fillRect(road - 4, 0, 4, size);
-    ctx.fillRect(size - road, 0, 4, size);
-    ctx.fillRect(0, road - 4, size, 4);
-    ctx.fillRect(0, size - road, size, 4);
-    // lane dashes
-    ctx.fillStyle = 'rgba(205,180,110,0.7)';
-    for (let i = 8; i < size; i += 26) {
-      ctx.fillRect(i, road / 2 - 1, 13, 2);
-      ctx.fillRect(i, size - road / 2 - 1, 13, 2);
-      ctx.fillRect(road / 2 - 1, i, 2, 13);
-      ctx.fillRect(size - road / 2 - 1, i, 2, 13);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(12000 / 54, 12000 / 54);
-    tex.anisotropy = 4;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.02 });
     const geo = new THREE.PlaneGeometry(12000, 12000, 1, 1);
     geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uFog: { value: new THREE.Color(0x39324d) },
+        uFogDensity: { value: 0.0042 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vW;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vW = w.xyz;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uFog;
+        uniform float uFogDensity;
+        varying vec3 vW;
+        void main() {
+          float dx = abs(mod(vW.x + 27.0, 54.0) - 27.0);
+          float dz = abs(mod(vW.z + 27.0, 54.0) - 27.0);
+          float d = min(dx, dz);
+          vec3 col = vec3(0.15, 0.16, 0.17);
+          // sidewalk paving inside each block
+          col = mix(col, vec3(0.10, 0.11, 0.12), step(0.0, 0.0));
+          // asphalt carriageway, 11m wide
+          col = mix(col, vec3(0.035, 0.042, 0.050), 1.0 - smoothstep(5.1, 5.35, d));
+          // curbs
+          col = mix(col, vec3(0.33, 0.34, 0.34), 1.0 - smoothstep(5.35, 5.55, d));
+          col = mix(col, vec3(0.10, 0.11, 0.12), smoothstep(5.55, 5.7, d));
+          // sidewalk joint lines
+          float joints = step(0.94, fract(vW.x * 0.2)) + step(0.94, fract(vW.z * 0.2));
+          col = mix(col, vec3(0.18, 0.19, 0.20), clamp(joints, 0.0, 1.0) * (1.0 - smoothstep(5.4, 6.0, d)));
+          // dashed centre line
+          float along = (dx < dz) ? vW.z : vW.x;
+          float dash = step(0.55, fract(along / 6.0));
+          float line = (1.0 - smoothstep(0.10, 0.18, d)) * dash;
+          col = mix(col, vec3(0.95, 0.72, 0.22), line);
+          float dist = length(vW - cameraPosition);
+          float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          gl_FragColor = vec4(mix(col, uFog, clamp(fog, 0.0, 1.0)), 1.0);
+        }
+      `,
+      toneMapped: false,
+      depthWrite: true,
+    });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = 0.012;
+    mesh.position.y = 0.06;
     mesh.receiveShadow = false;
     mesh.renderOrder = -1;
     sceneAdd(this.scene, mesh);
@@ -1081,6 +1084,10 @@ export class World {
       c.copy(new THREE.Color(0x1c1a25)).lerp(new THREE.Color(0x9bafa9), day);
       c.lerp(new THREE.Color(0xb96a4f), dusk * 0.35);
       this.scene.fog.color.copy(c);
+    }
+    if (this.roadGrid?.material?.uniforms) {
+      this.roadGrid.material.uniforms.uFog.value.copy(c);
+      if (this.scene.fog) this.roadGrid.material.uniforms.uFogDensity.value = this.scene.fog.density;
     }
     this.clockHour = (6 + p * 24) % 24;
   }
