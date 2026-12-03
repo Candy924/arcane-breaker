@@ -3,3 +3,8 @@ __pycache__/
 tests/*.png
 .DS_Store
 Thumbs.db
+post.json
+posttest.txt
+repo*.json
+resp*.json
+headers.txt
