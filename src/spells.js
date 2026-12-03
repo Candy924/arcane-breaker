@@ -6,63 +6,6 @@ const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 /* ============================================================
    One blade. One cut. Screen direction becomes the edge.
    ============================================================ */
-function makeCrescentGeometry() {
-  const segments = 72;
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const ang = -1.24 + 2.48 * t;
-    const inner = 1 - 0.34 * Math.pow(Math.sin(Math.PI * t), 0.8);
-    positions.push(Math.cos(ang), Math.sin(ang), 0);
-    positions.push(Math.cos(ang) * inner, Math.sin(ang) * inner, 0);
-    uvs.push(t, 1, t, 0);
-  }
-  for (let i = 0; i < segments; i++) {
-    const a = i * 2, b = i * 2 + 1, c = i * 2 + 2, d = i * 2 + 3;
-    indices.push(a, b, c, c, b, d);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  return geo;
-}
-
-function crescentMaterial(colorA, colorB) {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uColorA: { value: new THREE.Color(colorA) },
-      uColorB: { value: new THREE.Color(colorB) },
-      uOpacity: { value: 1 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColorA;
-      uniform vec3 uColorB;
-      uniform float uOpacity;
-      varying vec2 vUv;
-      void main() {
-        float sweep = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x);
-        float band = smoothstep(0.1, 0.34, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
-        float hot = smoothstep(0.62, 0.96, vUv.y);
-        vec3 col = mix(uColorB, uColorA, smoothstep(0.15, 0.98, vUv.y));
-        col = mix(col, vec3(1.0), hot * 0.7);
-        gl_FragColor = vec4(col * 1.65, sweep * band * uOpacity);
-      }
-    `,
-  });
-}
-
 function beamMaterial(colorA, colorB) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -122,9 +65,7 @@ export class SpellSystem {
     this.effects = effects;
     this.audio = audio;
     this.ui = ui;
-    this.crescentGeo = makeCrescentGeometry();
     this.slashTex = slashTexture();
-    this.projectiles = [];
     this.transients = [];
     this.pending = [];
     this.time = 0;
@@ -204,7 +145,7 @@ export class SpellSystem {
   }
 
   /* ------------------------------------------------------------------ */
-  /* Sword-qi: long ribbon + crescent blade + cut flash                  */
+  /* Sword-qi: straight ribbons + a single clean cut flash                  */
   /* ------------------------------------------------------------------ */
   spawnQi({ origin, aim, anchor, gesture, result }) {
     const distance = Math.max(3, origin.distanceTo(anchor));
@@ -235,30 +176,6 @@ export class SpellSystem {
           obj.scale.x = w + t * 0.08;
         },
         dispose: () => { mesh.geometry.dispose(); mat.dispose(); },
-      });
-    }
-
-    // crescent blades travelling along the stroke
-    const count = 3;
-    for (let i = 0; i < count; i++) {
-      const mat = crescentMaterial(color, accent);
-      const mesh = new THREE.Mesh(this.crescentGeo, mat);
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 3;
-      const fwd = Math.min(distance - 2, 3.8 + i * 1.2);
-      mesh.position.copy(origin).addScaledVector(aim, fwd);
-      mesh.scale.setScalar((2.1 + power * 2.6) * (1 - i * 0.17));
-      const quat = this.camera.quaternion.clone();
-      const angle = Math.atan2(gesture.direction.y, gesture.direction.x);
-      quat.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -angle));
-      mesh.quaternion.copy(quat);
-      this.scene.add(mesh);
-      const speed = 190 + power * 90;
-      const travel = Math.max(2, distance - fwd);
-      this.projectiles.push({
-        mesh, material: mat, origin: mesh.position.clone(), aim: aim.clone(),
-        traveled: 0, distance: travel, speed, life: travel / speed + 0.15, age: 0,
-        baseScale: mesh.scale.x, delay: i * 0.018,
       });
     }
 
@@ -320,23 +237,6 @@ export class SpellSystem {
       p.delay -= dt;
       if (p.delay <= 0) { this.pending.splice(i, 1); p.fn(); }
     }
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i];
-      p.age += dt;
-      if (p.age < p.delay) continue;
-      p.traveled += p.speed * dt;
-      const t = clamp(p.traveled / Math.max(1, p.distance), 0, 1);
-      p.mesh.position.copy(p.origin).addScaledVector(p.aim, p.traveled);
-      const s = p.baseScale * (1 + t * 0.25) * (1 - Math.pow(t, 5) * 0.5);
-      p.mesh.scale.setScalar(s);
-      p.material.uniforms.uOpacity.value = (1 - t) * 0.9;
-      p.life -= dt;
-      if (p.life <= 0 || t >= 1) {
-        this.scene.remove(p.mesh);
-        p.material.dispose();
-        this.projectiles.splice(i, 1);
-      }
-    }
     for (let i = this.transients.length - 1; i >= 0; i--) {
       const tr = this.transients[i];
       tr.age += dt;
@@ -351,15 +251,10 @@ export class SpellSystem {
   }
 
   reset() {
-    for (const p of this.projectiles) {
-      this.scene.remove(p.mesh);
-      p.material.dispose();
-    }
     for (const tr of this.transients) {
       this.scene.remove(tr.object);
       tr.dispose?.();
     }
-    this.projectiles = [];
     this.transients = [];
     this.pending = [];
     this.combo = 0;

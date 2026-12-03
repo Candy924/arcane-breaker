@@ -245,7 +245,7 @@ export class UI {
       ctx.lineWidth = i === 0 ? 3.4 : 1.2;
       ctx.beginPath();
       ctx.moveTo(-len / 2, i * 2.8);
-      ctx.lineTo(len / 2, i * 2.8 + Math.sin(i) * 2);
+      ctx.lineTo(len / 2, i * 2.8);
       ctx.stroke();
     }
     // white-hot leading edge
@@ -355,14 +355,6 @@ export class UI {
     ctx.beginPath();
     ctx.arc(end.x, end.y, 26, 0, Math.PI * 2);
     ctx.fill();
-
-    // rune ring around the tip
-    ctx.globalAlpha = alpha * 0.55;
-    ctx.strokeStyle = 'rgba(190,250,255,0.9)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(end.x, end.y, 13 + Math.sin(performance.now() * 0.01) * 2, 0, Math.PI * 2);
-    ctx.stroke();
 
     ctx.restore();
   }
