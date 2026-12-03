@@ -126,16 +126,19 @@ export class SpellSystem {
       sharpness: g.sharpness,
       dir: aim,
       maxFragments: 99,
+      arrivalSpeed: 72 + g.power * 70,
+      onArrive: (info) => this.onCutArrive(info, g, aim),
     });
 
     this.spawnQi({ origin, aim, anchor, gesture: g, result });
     this.ui.slashFeedback(g.direction, g.sharpness, g.power);
 
     if (result.cuts > 0) {
-      this.haptic([0, 26, 12, 55]);
-      this.ui.flashScreen(0.16 + g.sharpness * 0.12);
-      this.effects.shake.add(0.22 + g.sharpness * 0.2);
-      this.registerDamage(result.cuts, result.impact);
+      this.haptic([0, 18, 8, 34]);
+      this.ui.flashScreen(0.08 + g.sharpness * 0.06);
+      this.effects.shake.add(0.12 + g.sharpness * 0.12);
+      if (!result.delayed) this.registerDamage(result.cuts, result.impact);
+      else if (result.peopleCuts > 0) this.registerDamage(result.peopleCuts, result.impact);
     } else {
       this.schedule(0.16, () => {
         this.effects.sparks(anchor, g.spell.color, 8, 5);
@@ -155,6 +158,7 @@ export class SpellSystem {
     const accent = gesture.spell.accent;
 
     // three long energy ribbons from the caster to the cut point
+    const flight = Math.max(0.12, result.flightTime || 0.2);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
     const startDist = Math.min(7, distance * 0.16);
     const beamLen = Math.max(2, distance - startDist);
@@ -170,7 +174,7 @@ export class SpellSystem {
       mesh.renderOrder = 3;
       this.scene.add(mesh);
       this.transients.push({
-        object: mesh, age: 0, life: 0.18 + sharpness * 0.07,
+        object: mesh, age: 0, life: flight + 0.16,
         update: (obj, t) => {
           obj.material.uniforms.uOpacity.value = (1 - t) * 0.62;
           obj.scale.x = w + t * 0.08;
@@ -179,12 +183,36 @@ export class SpellSystem {
       });
     }
 
-    // a bright cross-cut plane flash at the actual cut
-    this.schedule(clamp(distance / 300, 0.02, 0.45), () => {
-      this.spawnCutFlash(result.impact || anchor, aim.clone(), color, 7 + power * 7);
-      this.effects.sparks(result.impact || anchor, 0xe6ffff, 20 + Math.floor(power * 22), 13);
-      this.effects.flashLight(result.impact || anchor, color, 28 + power * 18, 0.3);
+    // A straight qi head races down the strike line; distant cuts happen later.
+    const headMat = beamMaterial(color, accent);
+    const head = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), headMat);
+    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aim);
+    head.scale.set(0.34, 2.6 + power * 1.8, 1);
+    head.position.copy(origin).addScaledVector(aim, startDist);
+    head.renderOrder = 3;
+    this.scene.add(head);
+    this.transients.push({
+      object: head, age: 0, life: flight,
+      update: (obj, t) => {
+        obj.position.copy(origin).addScaledVector(aim, startDist + (distance - startDist) * t);
+        obj.material.uniforms.uOpacity.value = Math.sin(Math.PI * t) * 0.95;
+      },
+      dispose: () => { head.geometry.dispose(); headMat.dispose(); },
     });
+
+    // Cut flashes are emitted by City at each building's arrival time, so
+    // near and far impacts do not all happen on the same frame.
+  }
+
+  onCutArrive(info, gesture, aim) {
+    if (!info?.center) return;
+    const color = gesture.spell.color;
+    this.spawnCutFlash(info.center, aim.clone(), color, 5 + gesture.power * 5);
+    this.effects.sparks(info.center, 0xe6ffff, 14 + Math.floor(gesture.power * 14), 11);
+    this.effects.flashLight(info.center, color, 20 + gesture.power * 14, 0.24);
+    this.effects.shake.add(0.08 + gesture.sharpness * 0.08);
+    this.haptic([0, 10, 6, 16]);
+    this.registerDamage(1, info.center);
   }
 
   spawnCutFlash(point, aim, color, scale) {

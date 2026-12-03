@@ -10,6 +10,7 @@ import { Physics } from './physics.js';
 import { analyzeGesture, syntheticGesture } from './gesture.js';
 import { CloudUpdate } from './update.js';
 import { CityStreamer } from './streamer.js';
+import { HandGestureCamera } from './handcam.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -19,6 +20,15 @@ const HIGH_QUALITY = QUALITY === 'high';
 const LOW_QUALITY = QUALITY === 'low';
 const ANTIALIAS = params.get('aa') !== '0';
 const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+const RES_KEY = 'arcane-breaker-resolution';
+const readResolution = () => {
+  try {
+    const v = localStorage.getItem(RES_KEY);
+    if (v === 'auto' || v === null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0.4 && n <= 2 ? n : null;
+  } catch { return null; }
+};
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -30,10 +40,11 @@ const state = {
   victory: false,
 };
 
-let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer;
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam;
 let cloudUpdate;
 let introTime = 0;
 let frames = 0, fpsTime = 0, qualityStep = 0;
+let resolutionLocked = false;
 let focusCrystal = null;
 let focusRing = null;
 let victoryTimer = 0;
@@ -45,7 +56,10 @@ async function boot() {
   renderer = new THREE.WebGLRenderer({
     canvas, antialias: ANTIALIAS, powerPreference: 'high-performance', stencil: false,
   });
-  const baseRatio = LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
+  const savedRes = readResolution();
+  resolutionLocked = savedRes !== null;
+  const baseRatio = savedRes !== null ? savedRes
+    : LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
   renderer.setPixelRatio(baseRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = HIGH_QUALITY && !IS_TOUCH;
@@ -78,6 +92,7 @@ async function boot() {
       if (!state.ready) return;
       ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
       effects.shake.add(0.24);
+      ui.updateStats(city.stats());
     },
     onFragment: () => {},
   });
@@ -123,6 +138,7 @@ async function boot() {
   state.ready = true;
   ui.updateStats(city.stats());
   ui.ready();
+  setupSettings();
   cloudUpdate = new CloudUpdate(ui);
   cloudUpdate.start();
 
@@ -327,7 +343,7 @@ function loop(t) {
   fpsTime += dt;
   if (fpsTime > 2.4) {
     const fps = frames / fpsTime;
-    if (qualityStep < 2 && fps < 52) {
+    if (!resolutionLocked && qualityStep < 2 && fps < 52) {
       qualityStep++;
       const target = qualityStep === 1 ? 0.65 : 0.55;
       renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), target));
@@ -418,6 +434,68 @@ function summarizeGesture(g) {
     peakSpeed: Math.round(g.peakSpeed), curve: g.curvePercent,
     direction: g.directionLabel, reversals: g.reversals, closure: +g.closure.toFixed(2),
   };
+}
+
+function updateResButtons() {
+  const saved = readResolution();
+  const current = saved === null ? 'auto' : String(saved);
+  document.querySelectorAll('#res-buttons button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.res === current);
+  });
+}
+
+function applyResolution(value) {
+  if (!renderer) return;
+  if (value === 'auto') {
+    resolutionLocked = false;
+    qualityStep = 0;
+    try { localStorage.removeItem(RES_KEY); } catch { /* ignore */ }
+    const auto = LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
+    renderer.setPixelRatio(auto);
+    document.body.classList.toggle('perf', auto < 1);
+    ui.toast('解析度：自動', '依 FPS 自動調整');
+  } else {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return;
+    resolutionLocked = true;
+    qualityStep = 2;
+    renderer.setPixelRatio(n);
+    document.body.classList.toggle('perf', n < 1);
+    try { localStorage.setItem(RES_KEY, String(n)); } catch { /* ignore */ }
+    ui.toast(`解析度：${Math.round(n * 100)}%`, '固定渲染比例');
+  }
+  updateResButtons();
+}
+
+function setupSettings() {
+  document.querySelectorAll('#res-buttons button').forEach((b) => {
+    b.addEventListener('click', () => applyResolution(b.dataset.res));
+  });
+  updateResButtons();
+
+  const toggle = document.getElementById('hand-toggle');
+  const status = document.getElementById('hand-status');
+  const video = document.getElementById('hand-video');
+  if (!toggle || !video) return;
+  handCam = new HandGestureCamera({
+    video,
+    onStatus: (msg, kind) => {
+      if (status) {
+        status.textContent = msg;
+        status.dataset.kind = kind || '';
+      }
+      if (toggle) toggle.textContent = handCam?.enabled ? '關閉' : '開啟';
+    },
+    onSwipe: (points) => {
+      if (!state.started || state.paused) return;
+      handleCast(points);
+    },
+  });
+  toggle.addEventListener('click', () => {
+    if (!handCam) return;
+    if (handCam.enabled) handCam.disable();
+    else handCam.enable();
+  });
 }
 
 function debugCast(kind) {

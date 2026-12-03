@@ -125,7 +125,7 @@
       <div class="intro-top">
         <span class="intro-mark">✦</span>
         <span>ARCANE BREAKER / 全域魔法模擬</span>
-        <span class="intro-build">BUILD 0.6.0 · 無限城市 / 路人 / 材質</span>
+        <span class="intro-build">BUILD 0.7.0 · 真實手勢 / 無限平地城市</span>
       </div>
 
       <div class="intro-content">
@@ -177,6 +177,24 @@
         <div class="pause-actions">
           <button id="resume-btn" type="button">繼續世界 <i>→</i></button>
           <button id="menu-btn" type="button" class="ghost">回到主畫面</button>
+        </div>
+        <div class="pause-settings">
+          <div class="setting-row">
+            <span>解析度</span>
+            <div id="res-buttons" class="res-buttons">
+              <button type="button" data-res="0.5">50%</button>
+              <button type="button" data-res="0.75">75%</button>
+              <button type="button" data-res="1">100%</button>
+              <button type="button" data-res="1.25">125%</button>
+              <button type="button" data-res="auto">自動</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>真實攝影機手勢</span>
+            <button id="hand-toggle" type="button" class="ghost">開啟</button>
+          </div>
+          <video id="hand-video" playsinline muted></video>
+          <p id="hand-status" class="hand-status">伸出拇指、食指、中指，朝想斬擊的方向滑動。</p>
         </div>
       </div>
     </section>

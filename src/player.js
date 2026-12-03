@@ -393,9 +393,9 @@ export class Player {
       this.grounded = false;
     }
     const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > 1400) {
-      this.pos.x *= 1400 / r;
-      this.pos.z *= 1400 / r;
+    if (r > 5000) {
+      this.pos.x *= 5000 / r;
+      this.pos.z *= 5000 / r;
     }
 
     const horiz = Math.hypot(this.vel.x, this.vel.z);

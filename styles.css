@@ -503,6 +503,34 @@ body.playing .intro { opacity: 0; visibility: hidden; pointer-events: none; }
 }
 .pause-card button.ghost:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.35); }
 
+.pause-card { max-height: calc(100vh - 28px); overflow-y: auto; }
+.pause-settings {
+  margin-top: 22px; padding-top: 16px; text-align: left;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 10px; color: var(--muted); font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.res-buttons { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.res-buttons button {
+  min-width: 0 !important; width: auto; padding: 6px 8px !important;
+  font-size: 9px !important; letter-spacing: 0.04em !important;
+}
+.res-buttons button.active {
+  color: #071018; background: var(--cyan);
+  border-color: var(--cyan);
+}
+#hand-video {
+  display: none; width: 100%; height: 92px; object-fit: cover;
+  margin: 4px 0 6px; transform: scaleX(-1);
+  border: 1px solid rgba(121, 244, 255, 0.25); background: #05080d;
+}
+#hand-video.on { display: block; }
+.hand-status { font-size: 9px !important; line-height: 1.6 !important; margin: 0 !important; color: var(--dim) !important; }
+#hand-toggle { min-width: 96px !important; padding: 7px 10px !important; font-size: 9px !important; }
+
 .loading {
   position: absolute; inset: 0; z-index: 30;
   display: flex; flex-direction: column; align-items: center; justify-content: center;

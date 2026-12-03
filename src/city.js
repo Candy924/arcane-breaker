@@ -65,12 +65,14 @@ export class City {
     this.nextFragmentId = 1;
     this.cutCount = 0;
     this.buildingsHit = new Set();
+    this.pendingCuts = [];
     this.frustum = new THREE.Frustum();
     this._projScreen = new THREE.Matrix4();
     this.time = 0;
     this.bodyFragments = new Map();
     this.shatterQueue = new Set();
     this.disassemblyPieces = new Set();
+    this.pendingCuts = [];
     this.rubble = new RubbleField(scene);
     this.crowd = new Crowd(scene, fx, audio, 14);
 
@@ -252,6 +254,7 @@ export class City {
   cutWithPlane({
     normal, point, reach, camera, sharpness = 0.5, dir = null,
     center = null, radius = null, maxFragments = 99,
+    arrivalSpeed = 0, onArrive = null,
   }) {
     const n = normal.clone().normalize();
     const d = n.dot(point);
@@ -280,6 +283,42 @@ export class City {
       material: 'concrete',
       peopleCuts: 0,
     };
+
+    if (arrivalSpeed > 0) {
+      let maxDelay = 0;
+      for (const c of candidates) {
+        if (result.cuts >= maxFragments) break;
+        const dist = c.f.worldAABB.distanceToPoint(camera.position);
+        const delay = Math.max(0, (dist - 2) / arrivalSpeed);
+        maxDelay = Math.max(maxDelay, delay);
+        this.pendingCuts.push({
+          at: this.time + delay,
+          f: c.f,
+          n: n.clone(),
+          d,
+          point: point.clone(),
+          sharpness,
+          dir: (dir || new THREE.Vector3(0, 0, -1)).clone(),
+          onArrive,
+        });
+        result.cuts++;
+        result.buildings.add(c.f.building);
+        result.material = c.f.building.material || 'concrete';
+      }
+      const people = this.crowd?.cut(n, d, camera, reach, center, radius, sharpness);
+      if (people?.cuts) {
+        result.cuts += people.cuts;
+        result.peopleCuts += people.cuts;
+        if (people.center) result.impact.lerp(people.center, 0.45);
+        this.cutCount += people.cuts;
+        this.crowd.alarm(result.impact, 46);
+      }
+      result.delayed = true;
+      result.arrivalSpeed = arrivalSpeed;
+      result.flightTime = maxDelay;
+      return result;
+    }
+
     const snapshot = candidates.map((c) => c.f);
     for (const f of snapshot) {
       if (result.cuts >= maxFragments) break;
@@ -754,10 +793,44 @@ export class City {
     this.destroyFragment(f, true);
   }
 
+  executePendingCut(pc) {
+    const f = pc.f;
+    if (!f || f.dead) return;
+    const split = this.sliceFragment(f, pc.n, pc.d, pc.point, pc.sharpness, pc.dir);
+    if (!split) return;
+    const md = materialOf(f.building.material);
+    this.buildingsHit.add(f.building.id);
+    f.building.cut = true;
+    if (split.center) {
+      const edge = split.edgePoints || [];
+      const step = Math.max(1, Math.floor(edge.length / 4));
+      for (let i = 0; i < edge.length; i += step) {
+        this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
+        this.fx.sparks(edge[i], md.spark, 3, 4);
+      }
+      this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
+      this.fx.sparks(split.center, md.spark, 8, 6);
+    }
+    this.audio?.cut?.(pc.sharpness, 1, f.building.material);
+    this.onCut(f.building);
+    pc.onArrive?.({
+      center: split.center,
+      edgePoints: split.edgePoints,
+      building: f.building,
+      material: md,
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   update(dt, playerPos = null) {
     this.time += dt;
     this.crowd.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
+    for (let i = this.pendingCuts.length - 1; i >= 0; i--) {
+      if (this.time >= this.pendingCuts[i].at) {
+        const pc = this.pendingCuts.splice(i, 1)[0];
+        this.executePendingCut(pc);
+      }
+    }
     let hasDynamic = false;
     for (const f of this.fragments) if (f.dynamic && !f.dead) { hasDynamic = true; break; }
     if (hasDynamic) this.physics.step(dt);
@@ -839,6 +912,7 @@ export class City {
     this.bodyFragments.clear();
     this.shatterQueue.clear();
     this.disassemblyPieces.clear();
+    this.pendingCuts = [];
     this.rubble.clear();
     this.crowd.reset();
     for (const b of this.buildings) this.spawnInitialFragment(b);

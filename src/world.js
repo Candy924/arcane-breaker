@@ -43,15 +43,8 @@ function mulberry32(seed) {
    Height field — a flat city basin cradled by dark hills
    ============================================================ */
 export function heightAt(x, z) {
-  const r = Math.hypot(x, z);
-  if (r > 200) return 0;
-  const flat = 1 - smoothstep(100, 134, r);
-  let h = (fbm(x * 0.018, z * 0.018, 3) - 0.44) * 15 * (1 - flat);
-  h += (fbm(x * 0.055 + 9.2, z * 0.055 - 3.4, 2) - 0.5) * 2.6 * (1 - flat);
-  const ridge = smoothstep(112, 176, r);
-  h += ridge * (16 + fbm(x * 0.024 + 4.7, z * 0.024 - 1.3, 3) * 44);
-  h -= smoothstep(166, 196, r) * 26;
-  return h;
+  // The endless city is intentionally flat: no hills or mountain districts.
+  return 0;
 }
 
 /* ============================================================
@@ -93,8 +86,6 @@ export class World {
     this.buildTrees();
     this.buildRocks();
     this.buildLamps();
-    this.buildMountains();
-    this.buildIslands();
     this.buildClouds();
     this.buildMotes();
     this.mergeStaticScenery();
@@ -361,7 +352,7 @@ export class World {
   }
 
   buildOuterGround() {
-    const geo = new THREE.PlaneGeometry(4000, 4000, 1, 1);
+    const geo = new THREE.PlaneGeometry(12000, 12000, 1, 1);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ color: 0x222826, roughness: 1, metalness: 0 });
     const plane = new THREE.Mesh(geo, mat);
