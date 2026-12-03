@@ -140,6 +140,8 @@ export class Crowd {
         continue;
       }
       p.phase += dt * 5;
+      const near = p.mesh.position.distanceTo(playerPos);
+      p.mesh.visible = near > 4.5;
       let speed = p.speed;
       if (p.flee > 0) {
         p.flee -= dt;

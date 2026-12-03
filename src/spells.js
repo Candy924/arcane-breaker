@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HandModel } from './handmodel.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -66,6 +67,7 @@ export class SpellSystem {
     this.audio = audio;
     this.ui = ui;
     this.slashTex = slashTexture();
+    this.hand = new HandModel(camera);
     this.transients = [];
     this.pending = [];
     this.time = 0;
@@ -114,6 +116,7 @@ export class SpellSystem {
       reach: g.reach, cutLabel, color: g.spell.color, accent: g.spell.accent,
     };
     this.ui.showCast(g, { blocks: 0, cutLabel, reach: g.reach });
+    this.hand.swing(g.direction, g.power);
     this.audio.whoosh(g.power, g.key, g.sharpness);
     this.haptic([0, 16, 8, 24]);
     this.effects.shake.add(0.18 + g.sharpness * 0.2);
@@ -138,7 +141,10 @@ export class SpellSystem {
       this.ui.flashScreen(0.08 + g.sharpness * 0.06);
       this.effects.shake.add(0.12 + g.sharpness * 0.12);
       if (!result.delayed) this.registerDamage(result.cuts, result.impact);
-      else if (result.peopleCuts > 0) this.registerDamage(result.peopleCuts, result.impact);
+      else {
+        const immediate = (result.peopleCuts || 0) + (result.carsCuts || 0);
+        if (immediate > 0) this.registerDamage(immediate, result.impact);
+      }
     } else {
       this.schedule(0.16, () => {
         this.effects.sparks(anchor, g.spell.color, 8, 5);
@@ -253,6 +259,7 @@ export class SpellSystem {
 
   update(dt) {
     this.time += dt;
+    this.hand.update(dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {

@@ -82,20 +82,22 @@ export class CityStreamer {
 
   spawn(cx, cz, k) {
     const r = rngFor(cx, cz, k + 1);
-    const x = cx * CHUNK + 7 + r() * (CHUNK - 14);
-    const z = cz * CHUNK + 7 + r() * (CHUNK - 14);
+    const x = cx * CHUNK + 12 + r() * (CHUNK - 24);
+    const z = cz * CHUNK + 12 + r() * (CHUNK - 24);
     if (Math.hypot(x, z) < 92) return;
     const tower = r() < 0.22;
     const style = Math.floor(r() * 5);
+    const school = this.generated > 0 && this.generated % 11 === 0;
     const def = {
       x, z,
-      vw: 5.5 + Math.floor(r() * 4),
-      vd: 5.5 + Math.floor(r() * 4),
-      vh: tower ? 16 + Math.floor(r() * 14) : 7 + Math.floor(r() * 12),
+      vw: school ? 12 : 5.5 + Math.floor(r() * 4),
+      vd: school ? 10 : 5.5 + Math.floor(r() * 4),
+      vh: school ? 8 : tower ? 16 + Math.floor(r() * 14) : 7 + Math.floor(r() * 12),
       s: style,
-      tower,
+      tower: tower && !school,
       material: ['concrete', 'stone', 'wood', 'glass', 'metal'][style % 5],
-      name: `外環 ${cx + 40}-${cz + 40} · ${k + 1}`,
+      school,
+      name: school ? `市立外環小學 ${this.generated + 1}` : `外環 ${cx + 40}-${cz + 40} · ${k + 1}`,
     };
     this.city.addBuilding(def);
     const b = this.city.buildings[this.city.buildings.length - 1];

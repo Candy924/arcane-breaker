@@ -21,6 +21,7 @@ export class HandGestureCamera {
     this.cooldown = 0;
     this.gestureWas = false;
     this.lostAt = 0;
+    this.lastHint = 0;
   }
 
   async enable() {
@@ -86,12 +87,20 @@ export class HandGestureCamera {
   }
 
   fingerState(lm) {
+    const v = (a, b) => ({ x: lm[a].x - lm[b].x, y: lm[a].y - lm[b].y, z: (lm[a].z || 0) - (lm[b].z || 0) });
+    const angle = (a, b, c) => {
+      const p = v(a, b), q = v(c, b);
+      const dot = p.x * q.x + p.y * q.y + p.z * q.z;
+      const lp = Math.hypot(p.x, p.y, p.z), lq = Math.hypot(q.x, q.y, q.z);
+      if (lp < 1e-6 || lq < 1e-6) return 180;
+      return Math.acos(Math.max(-1, Math.min(1, dot / (lp * lq)))) * 180 / Math.PI;
+    };
     const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y, (lm[a].z || 0) - (lm[b].z || 0));
-    const thumb = d(4, 0) > d(2, 0) * 1.15;
-    const index = d(8, 0) > d(6, 0) * 1.18;
-    const middle = d(12, 0) > d(10, 0) * 1.18;
-    const ring = d(16, 0) > d(14, 0) * 1.12;
-    const pinky = d(20, 0) > d(18, 0) * 1.12;
+    const thumb = angle(1, 2, 4) > 138 || d(4, 0) > d(2, 0) * 1.08;
+    const index = angle(5, 6, 8) > 145 && d(8, 0) > d(6, 0) * 1.02;
+    const middle = angle(9, 10, 12) > 145 && d(12, 0) > d(10, 0) * 1.02;
+    const ring = angle(13, 14, 16) > 155;
+    const pinky = angle(17, 18, 20) > 155;
     return { thumb, index, middle, ring, pinky };
   }
 
@@ -123,24 +132,34 @@ export class HandGestureCamera {
       this.gestureWas = false;
       this.history = [];
       this.armed = true;
+      if (now - this.lastHint > 600) {
+        this.lastHint = now;
+        this.onStatus(
+          `偵測到手：拇指${f.thumb ? '✓' : '×'} 食指${f.index ? '✓' : '×'} 中指${f.middle ? '✓' : '×'} 無名指${f.ring ? '伸出' : '收起'} 小指${f.pinky ? '伸出' : '收起'}`,
+          'ready'
+        );
+      }
       return;
     }
 
     if (!this.gestureWas) {
       this.gestureWas = true;
       this.history = [];
+      this.onStatus('手勢正確，朝想斬的方向滑動！', 'ready');
     }
-    const x = (1 - lm[8].x) * window.innerWidth;
-    const y = lm[8].y * window.innerHeight;
+    const palmX = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
+    const palmY = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
+    const x = (1 - palmX) * window.innerWidth;
+    const y = palmY * window.innerHeight;
     this.history.push({ x, y, t: now });
-    while (this.history.length && now - this.history[0].t > 420) this.history.shift();
+    while (this.history.length && now - this.history[0].t > 620) this.history.shift();
 
     if (!this.armed || this.cooldown > 0 || this.history.length < 4) return;
     const a = this.history[0];
     const b = this.history[this.history.length - 1];
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
     const dt = b.t - a.t;
-    if (dist > Math.min(window.innerWidth, window.innerHeight) * 0.11 && dt > 55 && dt < 430) {
+    if (dist > Math.min(window.innerWidth, window.innerHeight) * 0.06 && dt > 45 && dt < 620) {
       this.armed = false;
       this.cooldown = 750;
       const pts = this.history.map((p) => ({ x: p.x, y: p.y }));

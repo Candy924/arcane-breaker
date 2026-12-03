@@ -5,6 +5,7 @@ import { ArchBuilding, DEFS } from './buildings.js';
 import { RubbleField } from './rubble.js';
 import { materialOf } from './materials.js';
 import { Crowd } from './people.js';
+import { Traffic } from './traffic.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const EPS = 1e-4;
@@ -75,6 +76,7 @@ export class City {
     this.pendingCuts = [];
     this.rubble = new RubbleField(scene);
     this.crowd = new Crowd(scene, fx, audio, 14);
+    this.traffic = new Traffic(scene, fx, audio, 30);
 
     for (const b of this.buildings) {
       this.scene.add(b.root);
@@ -82,8 +84,44 @@ export class City {
       b.fragments = [];
       b.cut = false;
       this.spawnInitialFragment(b);
+      if (b.school) this.buildSchoolYard(b);
     }
     this.buildContactShadows();
+  }
+
+  buildSchoolYard(b) {
+    const g = new THREE.Group();
+    const field = new THREE.Mesh(
+      new THREE.PlaneGeometry(b.w * 1.55, b.d * 1.55),
+      new THREE.MeshStandardMaterial({ color: 0x3c5543, roughness: 1 })
+    );
+    field.rotation.x = -Math.PI / 2;
+    field.position.set(b.cx, b.baseY + 0.04, b.cz);
+    g.add(field);
+    const track = new THREE.Mesh(
+      new THREE.RingGeometry(b.w * 0.68, b.w * 0.8, 36),
+      new THREE.MeshBasicMaterial({ color: 0x9a5a44, side: THREE.DoubleSide })
+    );
+    track.rotation.x = -Math.PI / 2;
+    track.position.set(b.cx, b.baseY + 0.052, b.cz);
+    g.add(track);
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e7dfcf'; ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#26323a';
+    ctx.font = 'bold 54px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b.name || '市立小學', 256, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(8, 2),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    );
+    sign.position.set(b.cx, b.baseY + 3.2, b.cz + b.d * 0.62);
+    g.add(sign);
+    this.scene.add(g);
+    b.schoolYard = g;
   }
 
   buildContactShadows() {
@@ -150,6 +188,7 @@ export class City {
     this.scene.add(b.root);
     this.buildings.push(b);
     this.spawnInitialFragment(b);
+    if (b.school) this.buildSchoolYard(b);
     this.refreshContactShadows();
     return b;
   }
@@ -282,6 +321,7 @@ export class City {
       centers: [],
       material: 'concrete',
       peopleCuts: 0,
+      carsCuts: 0,
     };
 
     if (arrivalSpeed > 0) {
@@ -312,6 +352,13 @@ export class City {
         if (people.center) result.impact.lerp(people.center, 0.45);
         this.cutCount += people.cuts;
         this.crowd.alarm(result.impact, 46);
+      }
+      const cars = this.traffic?.cut(n, d, camera, reach, center, radius, sharpness);
+      if (cars?.cuts) {
+        result.cuts += cars.cuts;
+        result.carsCuts = (result.carsCuts || 0) + cars.cuts;
+        if (cars.center) result.impact.lerp(cars.center, 0.45);
+        this.cutCount += cars.cuts;
       }
       result.delayed = true;
       result.arrivalSpeed = arrivalSpeed;
@@ -351,6 +398,13 @@ export class City {
       if (people.center) result.impact.lerp(people.center, 0.45);
       this.cutCount += people.cuts;
       this.crowd.alarm(result.impact, 46);
+    }
+    const cars = this.traffic?.cut(n, d, camera, reach, center, radius, sharpness);
+    if (cars?.cuts) {
+      result.cuts += cars.cuts;
+      result.carsCuts = (result.carsCuts || 0) + cars.cuts;
+      if (cars.center) result.impact.lerp(cars.center, 0.45);
+      this.cutCount += cars.cuts;
     }
 
     if (result.cuts > 0) {
@@ -825,6 +879,7 @@ export class City {
   update(dt, playerPos = null) {
     this.time += dt;
     this.crowd.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
+    this.traffic.update(dt, playerPos || new THREE.Vector3(0, 0, 64));
     for (let i = this.pendingCuts.length - 1; i >= 0; i--) {
       if (this.time >= this.pendingCuts[i].at) {
         const pc = this.pendingCuts.splice(i, 1)[0];
@@ -915,6 +970,7 @@ export class City {
     this.pendingCuts = [];
     this.rubble.clear();
     this.crowd.reset();
+    this.traffic.reset();
     for (const b of this.buildings) this.spawnInitialFragment(b);
   }
 }

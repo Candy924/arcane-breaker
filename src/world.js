@@ -80,6 +80,7 @@ export class World {
     this.buildLights();
     this.buildTerrain();
     this.buildOuterGround();
+    this.buildRoadGrid();
     this.buildRoads();
     this.buildPlaza();
     this.buildProps();
@@ -90,6 +91,7 @@ export class World {
     this.buildMotes();
     this.mergeStaticScenery();
     this.scene.fog = new THREE.FogExp2(0x39324d, 0.0042);
+    this.applyTimeOfDay();
   }
 
   /**
@@ -246,6 +248,7 @@ export class World {
     });
     const sky = new THREE.Mesh(geo, mat);
     sky.renderOrder = -10;
+    this.sky = sky;
     sceneAdd(this.scene, sky);
 
     const starGeo = new THREE.BufferGeometry();
@@ -273,6 +276,7 @@ export class World {
       blending: THREE.AdditiveBlending,
     }));
     stars.renderOrder = -9;
+    this.stars = stars;
     sceneAdd(this.scene, stars);
 
     // low warm moon opposite the sun
@@ -283,15 +287,18 @@ export class World {
     }));
     moon.position.set(210, 130, 260);
     moon.scale.setScalar(26);
+    this.moon = moon;
     sceneAdd(this.scene, moon);
   }
 
   buildLights() {
     const hemi = new THREE.HemisphereLight(0xb4c8ff, 0x403040, 1.7);
     this.scene.add(hemi);
+    this.hemi = hemi;
 
     const ambient = new THREE.AmbientLight(0x5b6a9a, 0.55);
     this.scene.add(ambient);
+    this.ambient = ambient;
 
     const sun = new THREE.DirectionalLight(0xffc69a, 2.7);
     sun.position.set(-62, 78, -96);
@@ -312,6 +319,8 @@ export class World {
     const fill = new THREE.DirectionalLight(0x8fa8ff, 1.35);
     fill.position.set(70, 48, 110);
     this.scene.add(fill);
+    this.fill = fill;
+    this.dayPhase = 0.25;
   }
 
   buildTerrain() {
@@ -361,6 +370,50 @@ export class World {
     plane.castShadow = false;
     plane.renderOrder = -1;
     sceneAdd(this.scene, plane);
+  }
+
+  buildRoadGrid() {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#252b30';
+    ctx.fillRect(0, 0, size, size);
+    const road = 98;
+    ctx.fillStyle = '#181d22';
+    ctx.fillRect(0, 0, size, road);
+    ctx.fillRect(0, size - road, size, road);
+    ctx.fillRect(0, 0, road, size);
+    ctx.fillRect(size - road, 0, road, size);
+    ctx.fillStyle = '#343a3f';
+    ctx.fillRect(road, road, size - road * 2, size - road * 2);
+    ctx.fillStyle = '#6b7076';
+    ctx.fillRect(road - 4, 0, 4, size);
+    ctx.fillRect(size - road, 0, 4, size);
+    ctx.fillRect(0, road - 4, size, 4);
+    ctx.fillRect(0, size - road, size, 4);
+    // lane dashes
+    ctx.fillStyle = 'rgba(205,180,110,0.7)';
+    for (let i = 8; i < size; i += 26) {
+      ctx.fillRect(i, road / 2 - 1, 13, 2);
+      ctx.fillRect(i, size - road / 2 - 1, 13, 2);
+      ctx.fillRect(road / 2 - 1, i, 2, 13);
+      ctx.fillRect(size - road / 2 - 1, i, 2, 13);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(12000 / 54, 12000 / 54);
+    tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.02 });
+    const geo = new THREE.PlaneGeometry(12000, 12000, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.012;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = -1;
+    sceneAdd(this.scene, mesh);
+    this.roadGrid = mesh;
   }
 
   buildRoads() {
@@ -980,8 +1033,54 @@ export class World {
     this.moteBase = pos.slice();
   }
 
+  applyTimeOfDay() {
+    if (!this.sky) return;
+    const p = this.dayPhase;
+    const a = p * Math.PI * 2;
+    const elev = Math.sin(a);
+    const day = clamp(elev, 0, 1);
+    const night = clamp(-elev, 0, 1);
+    const dusk = Math.max(0, 1 - Math.abs(elev) * 5.5);
+    const u = this.sky.material.uniforms;
+    const c = new THREE.Color();
+
+    u.uTop.value.copy(new THREE.Color(0x070b1a)).lerp(new THREE.Color(0x4f88c8), day);
+    u.uMid.value.copy(new THREE.Color(0x1a2038)).lerp(new THREE.Color(0x8fb7d8), day);
+    u.uHorizon.value.copy(new THREE.Color(0x2a2030))
+      .lerp(new THREE.Color(0xe9c7a5), day)
+      .lerp(new THREE.Color(0xe07a4a), dusk * 0.7);
+    u.uSun.value.copy(new THREE.Color(0xffb36a)).lerp(new THREE.Color(0xfff3d8), day);
+    const sunDir = new THREE.Vector3(Math.cos(a) * 0.75, Math.max(0.03, elev), Math.sin(a) * 0.75).normalize();
+    u.uSunDir.value.copy(sunDir);
+
+    if (this.sun) {
+      this.sun.position.set(Math.cos(a) * -95, Math.max(8, elev * 92), Math.sin(a) * -95);
+      this.sun.color.copy(new THREE.Color(0xff9a58)).lerp(new THREE.Color(0xfff2dc), day);
+      this.sun.intensity = 0.08 + day * 3.1;
+    }
+    if (this.fill) {
+      this.fill.intensity = 0.2 + day * 1.55;
+      this.fill.color.copy(new THREE.Color(0x6f82c8)).lerp(new THREE.Color(0xbfd4ff), day);
+    }
+    if (this.hemi) {
+      this.hemi.intensity = 0.55 + day * 1.55;
+      this.hemi.color.copy(new THREE.Color(0x6678b0)).lerp(new THREE.Color(0xc4d8ff), day);
+    }
+    if (this.ambient) this.ambient.intensity = 0.38 + day * 0.42;
+    if (this.stars) this.stars.material.opacity = 0.12 + night * 0.72;
+    if (this.moon) this.moon.material.opacity = 0.12 + night * 0.62;
+    if (this.scene.fog) {
+      c.copy(new THREE.Color(0x1c1a25)).lerp(new THREE.Color(0x9bafa9), day);
+      c.lerp(new THREE.Color(0xb96a4f), dusk * 0.35);
+      this.scene.fog.color.copy(c);
+    }
+    this.clockHour = (6 + p * 24) % 24;
+  }
+
   update(dt, t) {
     this.time = t;
+    this.dayPhase = (this.dayPhase + dt / 120) % 1;
+    this.applyTimeOfDay();
     if (this.runeRing) this.runeRing.rotation.y = t * 0.035;
     if (this.crystal) {
       this.crystal.rotation.y = t * 0.5;

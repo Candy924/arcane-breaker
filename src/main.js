@@ -227,6 +227,7 @@ async function startGame(silent) {
   audio.click();
   ui.start();
   player.enabled = true;
+  spells?.hand?.setVisible(true);
   player.snapCamera();
   if (focusCrystal) focusCrystal.userData.group.visible = true;
   if (!silent) {
@@ -282,6 +283,7 @@ function returnToMenu() {
   state.started = false;
   state.paused = false;
   state.victory = false;
+  spells?.hand?.setVisible(false);
   victoryTimer = 0;
   player.cancelDraw();
   player.enabled = false;
@@ -487,7 +489,13 @@ function setupSettings() {
       if (toggle) toggle.textContent = handCam?.enabled ? '關閉' : '開啟';
     },
     onSwipe: (points) => {
-      if (!state.started || state.paused) return;
+      if (!state.started) return;
+      if (state.paused) {
+        state.paused = false;
+        ui.setPaused(false);
+        audio.click();
+        if (!AUTO && !player.isTouch) player.requestLock().catch(() => {});
+      }
       handleCast(points);
     },
   });

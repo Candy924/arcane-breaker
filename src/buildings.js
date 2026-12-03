@@ -34,6 +34,7 @@ const DEFS = [
   { x: -72, z: 2, vw: 7, vd: 7, vh: 9, s: 1, name: '公會倉庫' },
   { x: 72, z: 4, vw: 7, vd: 7, vh: 13, s: 2, name: '審計所' },
   { x: 0, z: -76, vw: 9, vd: 9, vh: 28, s: 2, name: '星見大塔', landmark: true },
+  { x: -20, z: 12, vw: 10, vd: 8, vh: 7, s: 0, name: '市立中央小學', school: true },
 ];
 
 /* ============================================================
@@ -262,6 +263,7 @@ export class ArchBuilding {
     this.h = def.vh * V;
     this.style = STYLES[def.s % STYLES.length];
     this.material = def.material || ['concrete', 'stone', 'wood', 'glass', 'metal'][def.s % 5];
+    this.school = !!def.school;
     this.landmark = !!def.landmark;
     this.tower = !!def.tower;
     this.cut = false;
