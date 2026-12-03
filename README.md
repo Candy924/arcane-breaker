@@ -1,4 +1,4 @@
-# 魔法破壞者 · ARCANE BREAKER v0.4.1
+# 魔法破壞者 · ARCANE BREAKER v0.4.2
 
 一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
 
@@ -7,13 +7,19 @@
 - **切面方向由你的手勢決定**：斜著畫 → 斜切；垂直畫 → 縱切；橫著畫 → 橫切。
 - **劍氣很明顯**：三層能量刃 + 全螢幕刀光、鏡頭震動、手機震動、音效。
 - **手機 / 平板可玩**：左搖桿移動、單指劃斬、雙指轉視角。
-- **沒有 voxel 方塊爆炸**：切口是真正的平面，切下的部分保持完整，以 convex hull 剛體倒下。
+- **沒有 voxel 方塊爆炸**：切口是真正的平面，切下的部分保持完整，以 box 剛體慢慢倒下；落地後碎成混凝土塊。
+- **切開的瞬間**：切口邊緣噴出塵土與火花、播放爆炸低頻與震動。
+- **落地之後**：樓塊依重力倒下，觸地時爆出塵雲、閃光、衝擊波與碎石堆。
 
 ![開場](screenshots/intro.png)
 
 ![一刀與劍氣](screenshots/slash.png)
 
 ![同一棟反覆切割](screenshots/collapse.png)
+
+![切割塵土](screenshots/dust.png)
+
+![崩塌後的碎石堆](screenshots/aftermath.png)
 
 ![平板觸控](screenshots/tablet_cut.png)
 
@@ -191,14 +197,15 @@ magic-openworld/
 
 ---
 
-## 效能（v0.4.1）
+## 效能（v0.4.2）
 
 預設是 **效能模式**；想要即時陰影可加 `?quality=high`。
 
 - 建築：把牆體、簷口、屋頂、門、壁柱合併成 **1 個 vertex-color mesh**；19 棟窗戶各自合併成 **1 個 InstancedMesh**。每棟從 8 draw calls 降到 2。
 - 世界：靜態 opaque / additive 裝飾按材質批次合併；40+ 條道路、攤位、岩石、燈柱不再各自 draw call。
 - 切割：同一 fragment 的所有封口 cap 合併成 1 個 mesh，所有發光刀痕合併成 1 個 mesh。
-- 物理：fragment 用 **box collider**（不是 convex hull）＋固定 45Hz step；9 個掉落件時 CPU 從 ~35ms/幀降到 ~1ms。
+- 碎石：整座城市的碎石只用 **1 個 InstancedMesh**，沒有逐塊 physics body；只用小型彈道動畫落地。
+- 物理：fragment 用 **box collider**（不是 convex hull）＋固定 30Hz step；碰撞盒會依切面內縮，避免兩個 sibling 一開始就互穿而被彈飛。
 - 渲染：預設 pixelRatio 0.75、無即時 shadow map、PCF 1024 只在 `quality=high` 開啟；加入便宜的建築接觸陰影。
 - Overlay：移除全螢幕 `mix-blend-mode`；閒置時完全跳過 2D 刀光 canvas 的 clear/draw。
 - 自適應：每 2.4 秒量 FPS；<52 降到 0.65，仍不足再降到 0.55，並關閉即時陰影。
@@ -208,10 +215,10 @@ magic-openworld/
 | 場景 | 之前 | 現在 |
 |---|---:|---:|
 | 開場站立城市 | ~28 FPS | **~60 FPS** |
-| 連續切 9 刀（28 fragments） | ~16 FPS | **~47–55 FPS** |
+| 連續切 9 刀（含塵土、崩塌、碎石） | ~16 FPS | **~38–48 FPS** |
 | Draw calls（開場） | 425 | **170** |
 
-> 數字會因裝置而異；重點是 draw call 與物理成本的結構性下降。`?quality=high` 會回到即時陰影與 1.35 DPR；`?quality=low` 再降一階；`?aa=0` 關閉 MSAA。
+> 數字會因裝置而異；破壞瞬間有大量 additive 塵土與衝擊波，短暫掉幀是正常的，特效熄滅後會回升。`?quality=high` 會回到即時陰影與 1.35 DPR；`?quality=low` 再降一階；`?aa=0` 關閉 MSAA。
 
 - 切割次數越多，fragment 越多；「無限」是邏輯上不設上限，實際仍受裝置效能限制。
 

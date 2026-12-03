@@ -12,11 +12,11 @@ import { ConvexHull } from '../vendor/math/ConvexHull.js';
  */
 export class Physics {
   constructor() {
-    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
+    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -12, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 8;
-    this.world.solver.tolerance = 0.002;
+    this.world.solver.iterations = 6;
+    this.world.solver.tolerance = 0.003;
 
     this.groundMaterial = new CANNON.Material('ground');
     this.stoneMaterial = new CANNON.Material('stone');
@@ -174,7 +174,7 @@ export class Physics {
 
   step(dt) {
     this.accumulator = (this.accumulator || 0) + Math.min(dt, 0.06);
-    const fixed = 1 / 45;
+    const fixed = 1 / 30;
     let steps = 0;
     while (this.accumulator >= fixed && steps < 2) {
       this.world.step(fixed);

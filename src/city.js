@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { ConvexHull } from '../vendor/math/ConvexHull.js';
 import { ArchBuilding, DEFS } from './buildings.js';
+import { RubbleField } from './rubble.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const EPS = 1e-4;
@@ -65,6 +66,9 @@ export class City {
     this.frustum = new THREE.Frustum();
     this._projScreen = new THREE.Matrix4();
     this.time = 0;
+    this.bodyFragments = new Map();
+    this.shatterQueue = new Set();
+    this.rubble = new RubbleField(scene);
 
     for (const b of this.buildings) {
       this.scene.add(b.root);
@@ -241,13 +245,23 @@ export class City {
       if (split.center) {
         result.centers.push(split.center);
         result.impact.lerp(split.center, 0.35);
+        const edge = split.edgePoints || [];
+        const step = Math.max(1, Math.floor(edge.length / 4));
+        for (let i = 0; i < edge.length; i += step) {
+          this.fx.dust(edge[i], 0xb9a88e, 6, 1.6, { scale: 1.7, alpha: 1.1 });
+          this.fx.sparks(edge[i], 0xe4fbff, 3, 4);
+        }
+        this.fx.dust(split.center, 0xb9a88e, 12, 3.2, { scale: 2.2, alpha: 1.15 });
+        this.fx.sparks(split.center, 0xe4fbff, 8, 6);
       }
     }
 
     if (result.cuts > 0) {
       this.audio?.cut?.(sharpness, result.buildings.size);
-      this.fx.dust(result.impact, 0x9a8a78, 3, 1.8, { scale: 1.2 });
-      this.fx.sparks(result.impact, 0xd9fbff, 10 + Math.floor(sharpness * 10), 6);
+      this.audio?.boom?.();
+      this.audio?.rumble?.();
+      this.fx.dust(result.impact, 0xb9a88e, 20, 4.6, { scale: 2.5, alpha: 1.2 });
+      this.fx.sparks(result.impact, 0xd9fbff, 18 + Math.floor(sharpness * 14), 8);
       this.audio?.impact?.(0.28);
       for (const b of result.buildings) {
         this.buildingsHit.add(b.id);
@@ -268,6 +282,10 @@ export class City {
 
     const split = splitConvex(parent.points, nl, dl, parent.hull);
     if (!split) return null;
+    const cutPoly = planeHullPolygon(parent.points, nl, dl, parent.hull);
+    const edgePoints = cutPoly
+      ? cutPoly.map((p) => parent.content.localToWorld(p.clone()))
+      : [];
 
     const base = new THREE.Vector3(0, 0.12, 0);
 
@@ -320,7 +338,7 @@ export class City {
     other.building.cut = true;
 
     const center = other.centerWorld.clone().add(second.centerWorld).multiplyScalar(0.5);
-    return { a: other, b: second, center };
+    return { a: other, b: second, center, edgePoints };
   }
 
   makeChild(parent, points, planes, opts) {
@@ -332,7 +350,6 @@ export class City {
     if (!hull) return null;
 
     const centroid = centroidOf(points);
-    const shapeOffset = box.getCenter(new THREE.Vector3()).sub(centroid);
     const qParent = opts.qParent || new THREE.Quaternion();
     let sep = new THREE.Vector3();
     if (!opts.anchored) {
@@ -389,6 +406,8 @@ export class City {
       centerWorld,
       sharpness: opts.sharpness,
       dead: false,
+      shattered: false,
+      born: this.time,
     };
 
     this.updateFragmentPlanes(f);
@@ -396,6 +415,11 @@ export class City {
     this.updateFragmentBox(f);
 
     const vol = Math.max(0.5, size.x * size.y * size.z);
+    const safeBox = safeBoxForPlane(box, planes[planes.length - 1]);
+    const safeCenterLocal = safeBox.getCenter(new THREE.Vector3());
+    const safeSize = safeBox.getSize(new THREE.Vector3());
+    const safeHalf = safeSize.multiplyScalar(0.5);
+    const safeOffset = safeCenterLocal.clone().sub(centroid);
 
     if (f.dynamic) {
       let vx = 0, vy = 0, vz = 0, avx = 0, avy = 0, avz = 0;
@@ -413,22 +437,23 @@ export class City {
       dirH.y = 0;
       if (dirH.lengthSq() < 0.01) dirH.set(0, 0, -1);
       dirH.normalize();
-      const push = parent.dynamic ? 0.55 : 4.5 + opts.sharpness * 3.5;
-      vx += outward.x * push + dirH.x * push * 0.62;
-      vy += Math.max(0.22, outward.y) * push * 0.32 + 0.28;
-      vz += outward.z * push + dirH.z * push * 0.62;
-      avx += (Math.random() - 0.5) * 0.24;
-      avy += (Math.random() - 0.5) * 0.2;
-      avz += (Math.random() - 0.5) * 0.24;
+      const push = parent.dynamic ? 0.2 : 0.45 + opts.sharpness * 0.45;
+      vx += outward.x * push + dirH.x * push * 0.7;
+      vy += Math.max(0.16, outward.y) * push * 0.25 + 0.04;
+      vz += outward.z * push + dirH.z * push * 0.7;
+      avx += (Math.random() - 0.5) * 0.18;
+      avy += (Math.random() - 0.5) * 0.14;
+      avz += (Math.random() - 0.5) * 0.18;
 
-      f.body = this.physics.addPieceBox(centerWorld, size.clone().multiplyScalar(0.5), clamp(vol * 42, 220, 60000), {
+      f.body = this.physics.addPieceBox(centerWorld, safeHalf, clamp(vol * 42, 220, 60000), {
         vx, vy, vz, avx, avy, avz,
         quaternion: qParent,
-        shapeOffset,
+        shapeOffset: safeOffset,
       });
     } else {
-      f.body = this.physics.addStaticBox(centerWorld, size.clone().multiplyScalar(0.5), qParent, shapeOffset);
+      f.body = this.physics.addStaticBox(centerWorld, safeHalf, qParent, safeOffset);
     }
+    if (f.body) this.bodyFragments.set(f.body, f);
 
     this.onFragment?.(f, parent);
     return f;
@@ -507,7 +532,10 @@ export class City {
   destroyFragment(f, removeVisual = true) {
     if (!f || f.dead) return;
     f.dead = true;
-    if (f.body) this.physics.remove(f.body);
+    if (f.body) {
+      this.bodyFragments.delete(f.body);
+      this.physics.remove(f.body);
+    }
     for (const cap of f.caps) {
       if (cap.edge) cap.edge.parent?.remove(cap.edge);
       if (cap.mesh) cap.mesh.parent?.remove(cap.mesh);
@@ -532,6 +560,48 @@ export class City {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Impact → rubble                                                    */
+  /* ------------------------------------------------------------------ */
+  handleBodyImpact(body, intensity) {
+    const f = this.bodyFragments.get(body);
+    if (!f || f.dead || !f.dynamic || f.shattered) return;
+    if (intensity < 2.0) return;
+    if (this.time - f.born < 0.35) return;
+    const minY = f.worldAABB?.min.y ?? body.position.y;
+    if (minY > 2.8) return;
+    this.shatterQueue.add(f);
+  }
+
+  shatterFragment(f) {
+    if (!f || f.dead || f.shattered) return;
+    f.shattered = true;
+    this.shatterQueue.delete(f);
+    const box = f.worldAABB.clone();
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const count = Math.min(12, Math.max(6, 5 + Math.floor((size.x * size.z) / 16)));
+    const b = f.building;
+    const side = Math.random() * Math.PI * 2;
+    const pileCenter = new THREE.Vector3(
+      b.cx + Math.cos(side) * b.w * 0.62,
+      0.55,
+      b.cz + Math.sin(side) * b.d * 0.62
+    );
+    const pileHalf = new THREE.Vector3(1.7, 0.5, 1.7);
+    this.rubble.spawn(pileCenter, pileHalf, count);
+    this.fx.dust(center, 0xbba98f, 28, 5.4, { scale: 2.9, alpha: 1.35 });
+    this.fx.sparks(center, 0xffd19a, 26, 10);
+    this.fx.flash(center, 0xffb070, 6, 0.24);
+    this.fx.flashLight(center, 0xffb070, 45, 0.3);
+    this.fx.shockwave(center, new THREE.Vector3(0, 1, 0), 0xffb070, 8, 0.55, 0.5);
+    this.fx.shake.add(0.34);
+    this.audio?.boom?.();
+    this.audio?.rumble?.();
+    this.audio?.chunkImpact?.(1);
+    this.destroyFragment(f, true);
+  }
+
+  /* ------------------------------------------------------------------ */
   update(dt) {
     this.time += dt;
     let hasDynamic = false;
@@ -540,6 +610,20 @@ export class City {
 
     for (const f of this.fragments) {
       if (!f.dynamic || !f.body || f.dead) continue;
+      const v = f.body.velocity;
+      if (v.y > 1.2) v.y = 1.2;
+      const hs = Math.hypot(v.x, v.z);
+      if (hs > 3.2) {
+        v.x *= 3.2 / hs;
+        v.z *= 3.2 / hs;
+      }
+      const av = f.body.angularVelocity;
+      const as = Math.hypot(av.x, av.y, av.z);
+      if (as > 0.9) {
+        av.x *= 0.9 / as;
+        av.y *= 0.9 / as;
+        av.z *= 0.9 / as;
+      }
       const p = f.body.position;
       const q = f.body.quaternion;
       f.group.position.set(p.x, p.y, p.z);
@@ -548,7 +632,14 @@ export class City {
       this.updateFragmentPlanes(f);
       this.updateFragmentBox(f);
       f.centerWorld.set(p.x, p.y, p.z);
+      if (!f.shattered && this.time - f.born > 5.5) {
+        this.shatterQueue.add(f);
+      } else if (!f.shattered && this.time - f.born > 3 && f.body.sleepState === 2) {
+        this.shatterQueue.add(f);
+      }
     }
+    for (const f of [...this.shatterQueue]) this.shatterFragment(f);
+    this.rubble.update(dt);
     for (let i = this.cutGlows.length - 1; i >= 0; i--) {
       const g = this.cutGlows[i];
       g.life -= dt;
@@ -576,6 +667,9 @@ export class City {
     this.cutGlows = [];
     this.cutCount = 0;
     this.buildingsHit.clear();
+    this.bodyFragments.clear();
+    this.shatterQueue.clear();
+    this.rubble.clear();
     for (const b of this.buildings) this.spawnInitialFragment(b);
   }
 }
@@ -781,6 +875,42 @@ function boxOf(points) {
   const box = new THREE.Box3();
   for (const p of points) box.expandByPoint(p);
   return box;
+}
+
+/**
+ * Collision box that is guaranteed to sit on the kept side of the latest cut.
+ * The visual fragment is exact; the collision box is inset so it never
+ * interpenetrates its sibling (which would launch both pieces).
+ */
+function safeBoxForPlane(box, plane) {
+  const out = box.clone();
+  const n = plane.n;
+  const d = plane.d;
+  const eps = 0.05;
+  const useY = Math.abs(n.y) >= Math.abs(n.x) && Math.abs(n.y) >= Math.abs(n.z);
+  const useX = !useY && Math.abs(n.x) >= Math.abs(n.z);
+  const axis = useY ? 'y' : useX ? 'x' : 'z';
+  const coef = n[axis];
+  if (Math.abs(coef) < 1e-5) return out;
+
+  const others = axis === 'y' ? ['x', 'z'] : axis === 'x' ? ['y', 'z'] : ['x', 'y'];
+  let bound = coef > 0 ? -Infinity : Infinity;
+  for (const a of [box.min[others[0]], box.max[others[0]]]) {
+    for (const b of [box.min[others[1]], box.max[others[1]]]) {
+      const rem = d - n[others[0]] * a - n[others[1]] * b;
+      const v = rem / coef;
+      bound = coef > 0 ? Math.max(bound, v) : Math.min(bound, v);
+    }
+  }
+  if (coef > 0) out.min[axis] = Math.max(out.min[axis], bound + eps);
+  else out.max[axis] = Math.min(out.max[axis], bound - eps);
+
+  if (out.max[axis] - out.min[axis] < 0.12) {
+    const c = (out.min[axis] + out.max[axis]) * 0.5;
+    out.min[axis] = c - 0.06;
+    out.max[axis] = c + 0.06;
+  }
+  return out;
 }
 
 /** Drop inherited half-spaces that no longer touch the fragment. */

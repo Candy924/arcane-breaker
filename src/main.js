@@ -95,7 +95,8 @@ async function boot() {
   spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
   buildFocus();
 
-  physics.onImpact = (position, intensity) => {
+  physics.onImpact = (position, intensity, body) => {
+    city.handleBodyImpact(body, intensity);
     const p = new THREE.Vector3(position.x, position.y, position.z);
     effects.dust(p, 0x8e7f6d, 2, 1.1, { scale: 1.5 });
     effects.sparks(p, 0xffc88a, 2, 5);

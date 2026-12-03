@@ -250,7 +250,7 @@ class ParticleCloud {
         vel: new THREE.Vector3(rand(-1.4, 1.4), rand(0.2, 2.1), rand(-1.4, 1.4)),
         size: rand(0.9, 2.4) * (opts.scale ?? 1),
         life: rand(0.9, 2.2),
-        alpha: rand(0.16, 0.36),
+        alpha: rand(0.16, 0.36) * (opts.alpha ?? 1),
         gravity: -0.5,
         drag: 1.6,
       });
