@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#080b16" />
+  <meta name="description" content="以手勢詠唱魔法，在 3D 開放世界中一刀切裂整座舊城；切口平整、樓體完整倒下。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23080b16'/%3E%3Cpath d='M32 7 55 32 32 57 9 32Z' fill='none' stroke='%2379f4ff' stroke-width='2'/%3E%3Cpath d='M32 19 41 32 32 45 23 32Z' fill='%2379f4ff' opacity='.7'/%3E%3C/svg%3E" />
+  <title>魔法破壞者 · ARCANE BREAKER</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="game">
+    <canvas id="scene" aria-label="3D 魔法破壞世界"></canvas>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="flash" aria-hidden="true"></div>
+
+    <div id="hud" aria-hidden="true">      <header class="hud-brand">
+        <span class="sigil">✦</span>
+        <div>
+          <b>ARCANE BREAKER</b>
+          <small>魔法破壞者 · 開放世界原型</small>
+        </div>
+      </header>
+
+      <section class="objective panel">
+        <span class="eyebrow">OPEN WORLD · 破壞試煉</span>
+        <h2>讓舊城記住你的名字</h2>
+        <p>以手勢詠唱魔法，切開樓宇的骨架。</p>
+        <div class="objective-row">
+          <span class="status-dot"></span>
+          <span id="objective-text">已切 0 刀 · 同一棟可無限切割</span>
+        </div>
+      </section>
+
+      <section class="stats panel">
+        <div class="stats-head">
+          <span>世界切裂度</span>
+          <b id="destruction-pct">0.0%</b>
+        </div>
+        <div class="meter"><i id="destruction-bar"></i><em></em></div>
+        <div class="stats-grid">
+          <div><b id="stat-blocks">0</b><small>切割刀數</small></div>
+          <div><b id="stat-buildings">0</b><small>斷裂碎片</small></div>
+          <div><b id="stat-combo">×1</b><small>詠唱連段</small></div>
+        </div>
+      </section>
+
+      <div id="combo" class="combo"><span>COMBO</span><b>×1</b></div>
+
+      <div id="reticle">
+        <i class="ret-ring"></i>
+        <i class="ret-ring alt"></i>
+        <i class="ret-dot"></i>
+        <i class="ret-tick a"></i><i class="ret-tick b"></i>
+        <i class="ret-tick c"></i><i class="ret-tick d"></i>
+      </div>
+      <div id="draw-range">咒距 <b>0</b> m</div>
+
+      <section id="cast-readout" class="cast panel hidden">
+        <div class="cast-top">
+          <div>
+            <span class="eyebrow">手勢解析 · GESTURE</span>
+            <h3 id="cast-name">裂空斬</h3>
+          </div>
+          <span id="cast-tier" class="tier">強</span>
+        </div>
+        <div class="cast-tags">
+          <span id="cast-type">直斬</span>
+          <span id="cast-direction">→ 正前</span>
+        </div>
+        <div class="cast-stats">
+          <div><b id="cast-speed">0</b><small>px/s 筆速</small></div>
+          <div><b id="cast-sharp">0%</b><small>鋒利度</small></div>
+          <div><b id="cast-range">0m</b><small>咒距</small></div>
+          <div><b id="cast-blocks">0</b><small>切斷片段</small></div>
+        </div>
+        <div class="cast-power"><i id="cast-power-bar"></i></div>
+      </section>
+
+      <div id="gesture-guide" class="guide">
+        <div class="guide-item"><svg viewBox="0 0 48 24"><path d="M3 21 L45 3"/><path d="M3 5 L45 19" opacity=".45"/><path d="M24 2 v20" opacity=".25"/></svg><span>一刀 · 斜切 / 直切 / 橫切</span></div>
+      </div>
+
+      <div class="controls">
+        <span><kbd>W A S D</kbd> 移動</span>
+        <span><kbd>SHIFT</kbd> 疾走</span>
+        <span><kbd>SPACE</kbd> 跳躍</span>
+        <span><kbd>按住左鍵</kbd> 繪咒</span>
+        <span><kbd>ESC</kbd> 選單</span>
+        <span><kbd>M</kbd> 靜音</span>
+        <span><kbd>R</kbd> 重置世界</span>
+      </div>
+
+      <div id="cast-hint">
+        <span class="hint-line"></span>
+        <p><b>按住左鍵</b> 繪咒 · 畫多遠，斬多遠 · 放開施放</p>
+        <span class="hint-line"></span>
+      </div>
+
+      <div id="toast" class="toast"></div>
+      <div id="floating-layer"></div>
+    </div>
+
+    <div id="touch-ui" aria-hidden="true">
+      <div id="joystick">
+        <div id="joystick-knob"></div>
+        <span>移動</span>
+      </div>
+      <div class="touch-actions">
+        <button id="jump-btn" class="touch-btn" type="button">跳</button>
+        <button id="pause-touch" class="touch-btn small" type="button">II</button>
+      </div>
+      <div id="touch-hint">單指劃斬 · 雙指轉視角</div>
+    </div>
+
+    <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+      <span id="update-text">雲端有新版本</span>
+      <button id="update-reload" type="button">重新整理 <i>↻</i></button>
+    </div>
+
+    <section id="intro" class="overlay intro">
+      <div class="intro-scrim"></div>
+      <div class="intro-top">
+        <span class="intro-mark">✦</span>
+        <span>ARCANE BREAKER / 全域魔法模擬</span>
+        <span class="intro-build">BUILD 0.4 · 無限切割 / 觸控</span>
+      </div>
+
+      <div class="intro-content">
+        <p class="eyebrow reveal">OPEN WORLD · DESTRUCTION SANDBOX</p>
+        <h1 class="reveal">魔法<span>破壞者</span></h1>
+        <p class="intro-en reveal">ARCANE BREAKER</p>
+        <p class="intro-lede reveal">
+          這座城不是用方塊堆出來的。你的手勢，是它唯一的天災。<br />
+          斜著畫，樓宇斜著被切開；直著畫，垂直切開；橫著畫，橫向切開。
+          <br class="desktop-only" />同一棟建築可以無限次切割，切下的樓體保持完整，帶著質量倒下。
+        </p>
+
+        <div class="gesture-cards reveal">
+          <article class="gcard single">
+            <div class="gicon"><svg viewBox="0 0 64 64"><path d="M8 54 L54 10"/><path d="M42 9 L55 9 L55 22" class="arrow"/></svg></div>
+            <div class="gcard-copy">
+              <b>一刀 · 任意方向</b>
+              <span>斜著畫 → 建築斜著被切開；直著畫 → 垂直切開；橫著畫 → 橫向切開。</span>
+              <em>裂空斬 · 同一棟建築可以無限次切割</em>
+            </div>
+          </article>
+        </div>
+
+        <div class="intro-actions reveal">
+          <button id="start-btn" type="button">
+            <span class="btn-glow"></span>
+            <span>進入世界</span>
+            <i>→</i>
+          </button>
+          <div class="intro-meta">
+            <span class="desktop-meta">滑鼠 + 鍵盤</span>
+            <span class="touch-meta">單指劃斬 · 雙指轉視角 · 左搖桿移動</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="intro-footer">
+        <span class="desktop-meta">WASD 移動 · 左鍵繪咒 · 同一棟可無限切</span>
+        <span class="touch-meta">左搖桿移動 · 單指劃斬 · 雙指轉視角</span>
+        <span>© ARCANE BREAKER PROTOTYPE</span>
+      </div>
+    </section>
+
+    <section id="pause" class="overlay pause hidden">
+      <div class="pause-card">
+        <span class="eyebrow">SIMULATION PAUSED</span>
+        <h2>世界暫時靜止</h2>
+        <p>點擊畫面繼續詠唱。你的破壞進度會被保留。</p>
+        <div class="pause-actions">
+          <button id="resume-btn" type="button">繼續世界 <i>→</i></button>
+          <button id="menu-btn" type="button" class="ghost">回到主畫面</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="loading" class="loading">
+      <div class="loading-sigil">✦</div>
+      <p>正在構築世界</p>
+      <div class="loading-bar"><i id="loading-bar"></i></div>
+      <small id="loading-text">生成地形 · 砌築城區 · 校準魔法</small>
+    </div>
+  </main>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "cannon-es": "./vendor/cannon-es.js"
+      }
+    }
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

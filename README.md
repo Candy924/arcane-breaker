@@ -1,0 +1,248 @@
+# 魔法破壞者 · ARCANE BREAKER v0.4
+
+一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
+
+- **只有一刀**：直線斬。沒有技能輪、沒有星爆、沒有連鎖；專注把手勢、切面與物理做好。
+- **同一棟建築可以無限次切割**：切完上半段，可以再切下半段、再切殘段、再切更小的殘段。
+- **切面方向由你的手勢決定**：斜著畫 → 斜切；垂直畫 → 縱切；橫著畫 → 橫切。
+- **劍氣很明顯**：三層能量刃 + 全螢幕刀光、鏡頭震動、手機震動、音效。
+- **手機 / 平板可玩**：左搖桿移動、單指劃斬、雙指轉視角。
+- **沒有 voxel 方塊爆炸**：切口是真正的平面，切下的部分保持完整，以 convex hull 剛體倒下。
+
+![開場](screenshots/intro.png)
+
+![一刀與劍氣](screenshots/slash.png)
+
+![同一棟反覆切割](screenshots/collapse.png)
+
+![平板觸控](screenshots/tablet_cut.png)
+
+---
+
+## 雲端部署與更新
+
+本專案由 GitHub Pages 托管，網址：
+
+**https://candy924.github.io/arcane-breaker/**
+
+- push 到 `main` → GitHub Actions 自動部署（`.github/workflows/pages.yml`）。
+- 每次部署會把 `version.json` 蓋上本次 `run_number` / commit。
+- 遊戲載入後每 60 秒檢查一次 `version.json`；發現新版本時，畫面頂端會出現「雲端已更新」與「重新整理」按鈕。
+- 本機仍可照下面的 `python -m http.server` 方式開發。
+
+---
+
+## 立即遊玩
+
+```powershell
+python -m http.server 4173 --bind 127.0.0.1
+```
+
+打開 **http://127.0.0.1:4173/**。
+
+### 桌面
+
+| 輸入 | 動作 |
+|---|---|
+| `W A S D` | 移動 |
+| `Shift` | 疾走 |
+| `Space` | 跳躍 |
+| 滑鼠 | 環顧 |
+| 按住左鍵拖曳 | 劃出斬擊，放開施放 |
+| `Esc` | 暫停 |
+| `M` | 靜音 |
+| `R` | 重置世界 |
+
+### 手機 / 平板
+
+| 輸入 | 動作 |
+|---|---|
+| 左下虛擬搖桿 | 移動（推到底疾走） |
+| **單指在畫面上劃** | 劃出斬擊，放開施放 |
+| **雙指拖曳** | 轉視角 |
+| 右下「跳」 | 跳躍 |
+| 右下「II」 | 暫停 |
+
+> 建議橫向遊玩。手機預設關閉陰影、pixelRatio=1，以換取幀數。
+
+---
+
+## 一刀，任意方向
+
+手勢方向 → `swing`；相機方向 → `aim`：
+
+```js
+normal = normalize(cross(aim, swing))
+```
+
+- **橫向劃**：`normal` 朝上/下 → 水平切面。
+- **垂直劃**：`normal` 水平 → 垂直切面。
+- **斜向劃**：`normal` 同時有水平與垂直分量 → 真正的斜切面。
+- 不再把斜切吸附成水平/垂直；切面完全照手勢方向。
+- 切口沿著螢幕上的刀光方向出現。
+
+### 咒距
+
+```js
+reach = clamp(screenPathLengthPx * 0.2, 8, 400); // 5 px = 1 m
+```
+
+畫 300px → 60m；600px → 120m；最長 400m。HUD 會即時顯示咒距。
+視線內、咒距內、被切割平面掃過的**站立建築**都會被切開；一刀可以切一整排。
+
+---
+
+## 為什麼可以無限切？
+
+City 不再把建築當成「一次性可破壞物件」，而是維護一棵 **fragment tree**：
+
+```text
+building
+└─ fragment（凸點雲 + 半空間約束 + 裁切視覺 + 剛體 + 切面 cap）
+   ├─ child A（新的凸點雲、繼承舊切面、加上新切面）
+   └─ child B
+```
+
+每一刀：
+
+1. 世界平面轉到該 fragment 的 local space。
+2. 用 `ConvexHull` 找出平面與凸點雲的相交多邊形。
+3. 把點雲切成兩個子凸集；兩邊都繼承舊切面，再加上新切面。
+4. 每個子 fragment 重新建立：
+   - 使用 `THREE.Plane` 陣列裁切完整建築克隆（牆、窗、簷口、陽台一起切）。
+   - 從凸點雲重建**所有**切面 cap + 發光刀痕。
+   - 其中一邊保留 static convex hull；另一邊成為 dynamic convex hull 剛體。
+5. 舊 fragment 的視覺、cap、剛體全部移除。
+
+所以切下來的靜止殘段仍然是一個完整 fragment，可以再被下一刀切；掉落中的 dynamic fragment 也可以再被平面切開，切成更小的剛體。
+
+### 切口
+
+- 切面是單一數學平面，沒有鋸齒、沒有方塊階梯。
+- 牆體、窗框、窗戶、裝飾線腳都在同一平面被裁掉。
+- 封口用混凝土切面貼圖；邊緣是一圈 additive 發光刀痕。
+- 上半段與下半段切面完全對齊；倒下時看得到平整的斷面。
+
+---
+
+## 物理
+
+使用 **cannon-es 0.20**：
+
+- 站立 fragment：static convex hull，玩家不能穿牆。
+- 被切下的一側：dynamic convex hull，有質量、慣性、摩擦。
+- 切割時給一個沿刀勢 + 外側的初速，加上 9cm 的 hairline kerf，讓切口在單幀內就看得出來。
+- 撞到地面或其他建築時觸發粉塵、震動與低頻撞擊聲。
+- 沒有方塊碎屑；建築保持大塊完整。
+
+- 所有 fragment（static 殘段與 dynamic 掉落件）都可以再被平面切開；真正「無限」。
+
+---
+
+## 劍氣與回饋
+
+每次施放：
+
+- **三層能量刃**：從玩家延伸到切點，additive shader，帶核心白熱線。
+- **三片新月劍氣**：沿手勢方向飛行，帶 drag/trail。
+- **全螢幕刀光**：沿手勢方向貫穿畫面，有 glow、白熱核心與 afterimage。
+- **鏡頭震動**：`effects.shake`，高速/高鋒利度更強。
+- **手機震動**：`navigator.vibrate([...])`（Android Chrome；iOS Safari 不支援）。
+- **音效**：whoosh、金屬 shing、石材切開、撞擊、低頻共鳴。
+- **HUD**：切割刀數、斷裂碎片、連段、世界切裂度。
+- **桌面法術卡**：筆速、鋒利度、咒距、切斷片段、切面方向。
+
+---
+
+## 建築
+
+- 平滑圓角擠出量體、退台、倒角；不是 voxel。
+- 程序化混凝土/石材紋理、bump map。
+- 獨立窗框玻璃、亮窗、每層窗台線、簷口、角柱、壁柱、陽台、屋頂設備、尖頂、天線。
+- 19 棟建築；切割時所有細節一起被平面裁切。
+
+---
+
+## 程式結構
+
+```text
+magic-openworld/
+├─ index.html
+├─ styles.css
+├─ vendor/
+│  ├─ three.module.js
+│  ├─ cannon-es.js
+│  ├─ BufferGeometryUtils.js
+│  ├─ geometries/ConvexGeometry.js
+│  └─ math/ConvexHull.js
+└─ src/
+   ├─ main.js        # 啟動、主迴圈、選單、手機品質、除錯 API
+   ├─ world.js       # 天空、地形、城市道具、燈光
+   ├─ buildings.js   # 平滑建築、窗框、簷口、hull 取樣點
+   ├─ city.js        # fragment tree、凸切割、cap、刀痕、剛體
+   ├─ physics.js     # cannon-es、convex hull、static/dynamic body
+   ├─ gesture.js     # 單一刀勢、方向、速度、咒距
+   ├─ spells.js      # 劍氣、全螢幕刀光、震動、音效
+   ├─ effects.js     # 粉塵、火花、閃光、鏡頭震動
+   ├─ player.js      # FPS、桌面滑鼠、手機搖桿/雙指視角/單指斬
+   ├─ ui.js          # HUD、法術卡、刀光 canvas、選單
+   └─ audio.js       # 程序化音效
+```
+
+---
+
+## 效能
+
+- 手機：關閉 shadow map、pixelRatio=1、簡化 HUD。
+- 桌面：shadow map + 1.65 DPR 上限。
+- Fragment 只複製建築可見網格；材質裁切在 GPU。
+- Cap 只建立平面多邊形，不重建整棟幾何。
+- 凸點雲在 fragment 建立時 cache `ConvexHull`，切割與 cap 共用。
+- 自適應：4 秒後若 FPS < 32，自動關閉陰影與降低 pixelRatio。
+- 切割次數越多，fragment 越多；「無限」是邏輯上不設上限，實際仍受裝置效能限制。
+
+---
+
+## 除錯 API
+
+```js
+__game.stats()                       // { cuts, fragments, pieces, buildingsHit }
+__game.cast('straight' | 'vertical' | 'diagonal')
+__game.lookAt(x, y, z)
+__game.teleport(x, z)
+__game.reset()
+__game.menu()
+```
+
+`?auto=1` 跳過開場；`?quality=low` 強制低畫質。
+
+---
+
+## 測試
+
+```powershell
+python tests/cut_test.py       # 單刀三方向、同棟重複切割、回主畫面
+python tests/new_smoke.py      # 載入、第一次切割
+python tests/menu_test.py      # 暫停 → 主畫面 → 重新開始
+python tests/audio_test.py     # Web Audio
+python tests/pause_reset.py    # 指標鎖定 / 暫停 / R 重置
+python tests/capture_tablet.py # 平板 UI + 觸控劃斬
+```
+
+伺服器需先在專案根目錄啟動。
+
+---
+
+## 限制
+
+- 掉落中的 dynamic fragment 也可以再被切，但在高速旋轉時命中判定會比較苛刻。
+- 切面 cap 使用 convex hull 截面；非常小的碎片可能出現毫米級外伸。
+- 手機震動在 iOS Safari 無效，改用鏡頭震動與刀光回饋。
+- 尚未接上相機手勢（MediaPipe Hands）；目前「real gesture」是滑鼠/觸控的真實軌跡。
+- 手機極多次切割後 fragment 數量會拖慢幀數。
+
+---
+
+## 授權
+
+原型程式碼可自由修改；Three.js、cannon-es 與 addons 依 MIT 授權使用。

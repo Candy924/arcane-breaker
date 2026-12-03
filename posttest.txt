@@ -1,0 +1,17 @@
+{
+  "args": {},
+  "headers": {
+    "Accept": "*/*",
+    "Content-Length": "12",
+    "Content-Type": "application/json",
+    "Host": "httpbin.org",
+    "User-Agent": "curl/8.13.0"
+  },
+  "method": "POST",
+  "origin": "161.81.232.248",
+  "url": "https://httpbin.org/post",
+  "data": "﻿{\"x\":1}\r\n",
+  "files": {},
+  "form": {},
+  "json": null
+}

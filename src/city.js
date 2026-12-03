@@ -1,0 +1,779 @@
+import * as THREE from 'three';
+import { ConvexHull } from '../vendor/math/ConvexHull.js';
+import { ArchBuilding, DEFS } from './buildings.js';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const EPS = 1e-4;
+
+/* ====================================================================
+   Cut-surface texture
+   ==================================================================== */
+const CUT_TEX = (() => {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#918c84';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 1600; i++) {
+    const v = 90 + Math.floor(Math.random() * 70);
+    ctx.fillStyle = `rgba(${v},${v - 2},${v - 5},${Math.random() * 0.24})`;
+    ctx.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5);
+  }
+  for (let y = 3; y < size; y += 7) {
+    ctx.strokeStyle = 'rgba(45,42,38,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y + (Math.random() - 0.5) * 2);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+})();
+
+/* ====================================================================
+   City — a live tree of convex building fragments.
+
+   Each fragment owns:
+   - a convex point cloud in building-local coordinates
+   - a list of half-space constraints  dot(n, p) >= d
+   - a clipped clone of the architectural building
+   - a rigid body (static if it still contains the base anchor)
+   - one cap + glowing edge per cut plane
+
+   Cutting a fragment does NOT require it to be a whole untouched building.
+   Any static stump or falling slab can be cut again, indefinitely.
+   ==================================================================== */
+export class City {
+  constructor(scene, fx, audio, physics, callbacks = {}) {
+    this.scene = scene;
+    this.fx = fx;
+    this.audio = audio;
+    this.physics = physics;
+    this.onCut = callbacks.onCut || (() => {});
+    this.onFragment = callbacks.onFragment || (() => {});
+
+    this.buildings = DEFS.map((d) => new ArchBuilding(d));
+    this.fragments = [];
+    this.cutGlows = [];
+    this.nextFragmentId = 1;
+    this.cutCount = 0;
+    this.buildingsHit = new Set();
+    this.frustum = new THREE.Frustum();
+    this._projScreen = new THREE.Matrix4();
+    this.time = 0;
+
+    for (const b of this.buildings) {
+      this.scene.add(b.root);
+      b.root.visible = true;
+      b.fragments = [];
+      b.cut = false;
+      this.spawnInitialFragment(b);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Initial whole-building fragments                                    */
+  /* ------------------------------------------------------------------ */
+  spawnInitialFragment(b) {
+    const points = b.hullPoints.map((p) => p.clone());
+    const hull = makeHull(points);
+    const box = boxOf(points);
+    const centerLocal = centroidOf(points);
+    const centerWorld = centerLocal.clone().add(b.root.position);
+    const worldPoints = points.map((p) => p.clone().add(b.root.position));
+    const body = this.physics.addStaticHull(worldPoints, centerWorld);
+    const f = {
+      id: this.nextFragmentId++,
+      building: b,
+      points,
+      hull,
+      planes: [],
+      localPlanes: [],
+      worldPlanes: [],
+      materials: [],
+      caps: [],
+      capMat: null,
+      group: b.root,
+      content: b.root,
+      original: true,
+      dynamic: false,
+      anchored: true,
+      body,
+      localAABB: box,
+      worldAABB: box.clone().translate(b.root.position),
+      sharpness: 0.5,
+      dead: false,
+    };
+    b.fragments.push(f);
+    b.root.visible = true;
+    b.cut = false;
+    this.fragments.push(f);
+    return f;
+  }
+
+  stats() {
+    let dynamic = 0;
+    for (const f of this.fragments) if (f.dynamic) dynamic++;
+    return {
+      total: this.buildings.length,
+      cuts: this.cutCount,
+      fragments: this.fragments.length,
+      pieces: dynamic,
+      buildingsHit: this.buildingsHit.size,
+      percent: this.buildings.length ? this.buildingsHit.size / this.buildings.length : 0,
+      destroyed: this.cutCount,
+      damaged: this.buildingsHit.size,
+      razed: this.cutCount,
+      buildings: this.buildings.length,
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Queries                                                            */
+  /* ------------------------------------------------------------------ */
+  raycastAABB(origin, dir, range) {
+    let best = null;
+    for (const f of this.fragments) {
+      if (f.dead) continue;
+      const t = rayBox(origin, dir, f.worldAABB, range);
+      if (t !== null && (!best || t < best.t)) {
+        best = { t, point: origin.clone().addScaledVector(dir, t), fragment: f, building: f.building };
+      }
+    }
+    return best;
+  }
+
+  collidesAt(x, z, feetY, headY, radius = 0.36) {
+    for (const f of this.fragments) {
+      if (f.dead || f.dynamic) continue;
+      const box = f.worldAABB;
+      if (!box) continue;
+      if (x < box.min.x - radius || x > box.max.x + radius) continue;
+      if (z < box.min.z - radius || z > box.max.z + radius) continue;
+      if (headY < box.min.y || feetY > box.max.y) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Cut every fragment crossed by the blade plane                      */
+  /* ------------------------------------------------------------------ */
+  cutWithPlane({
+    normal, point, reach, camera, sharpness = 0.5, dir = null,
+    center = null, radius = null, maxFragments = 99,
+  }) {
+    const n = normal.clone().normalize();
+    const d = n.dot(point);
+    camera.updateMatrixWorld();
+    this._projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this._projScreen);
+
+    const candidates = [];
+    for (const f of this.fragments) {
+      if (f.dead) continue;
+      if (!planeCrossesBox(f.worldAABB, n, d, 0.12)) continue;
+      if (f.worldAABB.distanceToPoint(camera.position) > reach) continue;
+      if (!this.frustum.intersectsBox(f.worldAABB)) continue;
+      if (center && radius !== null && f.worldAABB.distanceToPoint(center) > radius) continue;
+      candidates.push({ f, distance: f.worldAABB.distanceToPoint(camera.position) });
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+
+    const result = {
+      cuts: 0,
+      pieces: 0,
+      fragments: [],
+      buildings: new Set(),
+      impact: point.clone(),
+      centers: [],
+    };
+    const snapshot = candidates.map((c) => c.f);
+    for (const f of snapshot) {
+      if (result.cuts >= maxFragments) break;
+      const split = this.sliceFragment(f, n, d, point, sharpness, dir || new THREE.Vector3(0, 0, -1));
+      if (!split) continue;
+      result.cuts++;
+      result.pieces++;
+      result.buildings.add(f.building);
+      result.fragments.push(split.a, split.b);
+      if (split.center) {
+        result.centers.push(split.center);
+        result.impact.lerp(split.center, 0.35);
+      }
+    }
+
+    if (result.cuts > 0) {
+      this.audio?.cut?.(sharpness, result.buildings.size);
+      this.fx.dust(result.impact, 0x9a8a78, 3, 1.8, { scale: 1.2 });
+      this.fx.sparks(result.impact, 0xd9fbff, 10 + Math.floor(sharpness * 10), 6);
+      this.audio?.impact?.(0.28);
+      for (const b of result.buildings) {
+        this.buildingsHit.add(b.id);
+        this.onCut(b);
+      }
+    }
+    return result;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Split one fragment into two children                               */
+  /* ------------------------------------------------------------------ */
+  sliceFragment(parent, nWorld, dWorld, worldPoint, sharpness, dir) {
+    const inv = parent.content.matrixWorld.clone().invert();
+    const lp = new THREE.Plane(nWorld.clone(), -dWorld).applyMatrix4(inv);
+    const nl = lp.normal.clone().normalize();
+    const dl = -lp.constant;
+
+    const split = splitConvex(parent.points, nl, dl, parent.hull);
+    if (!split) return null;
+
+    const base = new THREE.Vector3(0, 0.12, 0);
+
+    let posAnchor = false;
+    let negAnchor = false;
+    if (parent.anchored) {
+      posAnchor = containsPoint(split.pos, [...parent.planes, { n: nl, d: dl }], base);
+      negAnchor = containsPoint(split.neg, [...parent.planes, { n: nl.clone().negate(), d: -dl }], base);
+      if (posAnchor === negAnchor) {
+        const pd = distanceToPoints(split.pos, base);
+        const nd = distanceToPoints(split.neg, base);
+        posAnchor = pd <= nd;
+        negAnchor = !posAnchor;
+      }
+    }
+
+    const pWorld = new THREE.Vector3();
+    const qParent = new THREE.Quaternion();
+    const sParent = new THREE.Vector3();
+    parent.content.matrixWorld.decompose(pWorld, qParent, sParent);
+
+    const posPlanes = [...parent.planes, { n: nl, d: dl }];
+    const negPlanes = [...parent.planes, { n: nl.clone().negate(), d: -dl }];
+
+    const other = this.makeChild(parent, split.pos, posPlanes, {
+      anchored: posAnchor,
+      outward: nWorld.clone().negate(),
+      sharpness,
+      dir,
+      qParent,
+    });
+    const second = this.makeChild(parent, split.neg, negPlanes, {
+      anchored: negAnchor,
+      outward: nWorld,
+      sharpness,
+      dir,
+      qParent,
+    });
+    if (!other || !second) {
+      if (other) this.destroyFragment(other, true);
+      if (second) this.destroyFragment(second, true);
+      return null;
+    }
+
+    this.destroyFragment(parent, true);
+    other.building.fragments.push(other);
+    second.building.fragments.push(second);
+    this.fragments.push(other, second);
+    this.cutCount++;
+    other.building.cut = true;
+
+    const center = other.centerWorld.clone().add(second.centerWorld).multiplyScalar(0.5);
+    return { a: other, b: second, center };
+  }
+
+  makeChild(parent, points, planes, opts) {
+    if (!points || points.length < 4) return null;
+    const box = boxOf(points);
+    const size = box.getSize(new THREE.Vector3());
+    if (size.x < 0.08 || size.y < 0.08 || size.z < 0.08) return null;
+    const hull = makeHull(points);
+    if (!hull) return null;
+
+    const centroid = centroidOf(points);
+    const qParent = opts.qParent || new THREE.Quaternion();
+    let sep = new THREE.Vector3();
+    if (!opts.anchored) {
+      // A hairline kerf: separate the falling side immediately so the cut
+      // reads even in a single frame.
+      sep.y = 0.09;
+      if (opts.outward) sep.addScaledVector(opts.outward, 0.05);
+    }
+    const centerWorld = parent.content.localToWorld(centroid.clone()).add(sep);
+
+    const group = new THREE.Group();
+    group.position.copy(centerWorld);
+    group.quaternion.copy(qParent);
+    const content = cloneBuildingContent(parent.building, centroid.clone().negate());
+    group.add(content.root);
+    this.scene.add(group);
+    group.updateMatrixWorld(true);
+
+    const localPlanes = planes.map((p) => new THREE.Plane(p.n.clone(), -p.d));
+    const worldPlanes = localPlanes.map(() => new THREE.Plane());
+    const materials = content.materials;
+    for (const m of materials) {
+      m.clippingPlanes = worldPlanes;
+      m.clipShadows = true;
+      m.needsUpdate = true;
+    }
+
+    const capMat = new THREE.MeshBasicMaterial({
+      map: CUT_TEX,
+      color: opts.sharpness > 0.55 ? 0xd0cac1 : 0xaaa49b,
+      side: THREE.DoubleSide,
+    });
+
+    const f = {
+      id: this.nextFragmentId++,
+      building: parent.building,
+      points,
+      hull,
+      planes,
+      localPlanes,
+      worldPlanes,
+      materials,
+      caps: [],
+      capMat,
+      group,
+      content: content.root,
+      original: false,
+      dynamic: !opts.anchored,
+      anchored: opts.anchored,
+      body: null,
+      localAABB: box,
+      worldAABB: new THREE.Box3(),
+      centerWorld,
+      sharpness: opts.sharpness,
+      dead: false,
+    };
+
+    this.updateFragmentPlanes(f);
+    this.rebuildCaps(f, opts.sharpness);
+    this.updateFragmentBox(f);
+
+    const worldPoints = points.map((p) => parent.content.localToWorld(p.clone()).add(sep));
+    const vol = Math.max(0.5, size.x * size.y * size.z);
+
+    if (f.dynamic) {
+      let vx = 0, vy = 0, vz = 0, avx = 0, avy = 0, avz = 0;
+      const pBody = parent.body;
+      if (pBody) {
+        vx = pBody.velocity.x;
+        vy = pBody.velocity.y;
+        vz = pBody.velocity.z;
+        avx = pBody.angularVelocity.x;
+        avy = pBody.angularVelocity.y;
+        avz = pBody.angularVelocity.z;
+      }
+      const outward = opts.outward || new THREE.Vector3(0, 1, 0);
+      const dirH = opts.dir ? opts.dir.clone() : new THREE.Vector3(0, 0, -1);
+      dirH.y = 0;
+      if (dirH.lengthSq() < 0.01) dirH.set(0, 0, -1);
+      dirH.normalize();
+      const push = parent.dynamic ? 0.55 : 4.5 + opts.sharpness * 3.5;
+      vx += outward.x * push + dirH.x * push * 0.62;
+      vy += Math.max(0.22, outward.y) * push * 0.32 + 0.28;
+      vz += outward.z * push + dirH.z * push * 0.62;
+      avx += (Math.random() - 0.5) * 0.24;
+      avy += (Math.random() - 0.5) * 0.2;
+      avz += (Math.random() - 0.5) * 0.24;
+
+      f.body = this.physics.addPieceHull(worldPoints, centerWorld, clamp(vol * 42, 220, 60000), {
+        vx, vy, vz, avx, avy, avz,
+        quaternion: qParent,
+      });
+    } else {
+      f.body = this.physics.addStaticHull(worldPoints, centerWorld, qParent);
+    }
+
+    this.onFragment?.(f, parent);
+    return f;
+  }
+  rebuildCaps(f, sharpness) {
+    if (!f.capMat) {
+      f.capMat = new THREE.MeshBasicMaterial({
+        map: CUT_TEX,
+        color: sharpness > 0.55 ? 0xd0cac1 : 0xaaa49b,
+        side: THREE.DoubleSide,
+      });
+    }
+    for (const plane of f.planes) {
+      const poly = planeHullPolygon(f.points, plane.n, plane.d, f.hull);
+      if (!poly || poly.length < 3) continue;
+      const delta = plane.n.clone().multiplyScalar(-0.006);
+      const pts = poly.map((p) => p.clone().add(delta));
+      const geo = makePolygonGeometry(pts, plane.n);
+      const mesh = new THREE.Mesh(geo, f.capMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 1;
+      f.content.add(mesh);
+
+      const edgeGeo = new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(pts.concat([pts[0]]), true), 48, 0.018, 3, true
+      );
+      const edgeMat = new THREE.MeshBasicMaterial({
+        color: 0xe6ffff, transparent: true, opacity: 0.35 + sharpness * 0.55,
+        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false,
+      });
+      const edge = new THREE.Mesh(edgeGeo, edgeMat);
+      edge.renderOrder = 3;
+      f.content.add(edge);
+      f.caps.push({ mesh, geo, edge, edgeGeo, edgeMat });
+      this.cutGlows.push({ mat: edgeMat, life: 1.56, max: 1.56 });
+    }
+  }
+
+  updateFragmentPlanes(f) {
+    if (!f.worldPlanes.length) return;
+    f.content.updateMatrixWorld(true);
+    for (let i = 0; i < f.localPlanes.length; i++) {
+      f.worldPlanes[i].copy(f.localPlanes[i]).applyMatrix4(f.content.matrixWorld);
+    }
+    for (const m of f.materials) m.clippingPlanes = f.worldPlanes;
+  }
+
+  updateFragmentBox(f) {
+    f.content.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const p of f.points) box.expandByPoint(f.content.localToWorld(p.clone()));
+    f.worldAABB.copy(box);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Destruction / cleanup                                              */
+  /* ------------------------------------------------------------------ */
+  destroyFragment(f, removeVisual = true) {
+    if (!f || f.dead) return;
+    f.dead = true;
+    if (f.body) this.physics.remove(f.body);
+    for (const cap of f.caps) {
+      if (cap.edge) cap.edge.parent?.remove(cap.edge);
+      if (cap.mesh) cap.mesh.parent?.remove(cap.mesh);
+      cap.geo.dispose();
+      cap.edgeGeo.dispose();
+      cap.edgeMat.dispose();
+    }
+    f.caps = [];
+    if (f.capMat) f.capMat.dispose();
+    if (removeVisual) {
+      if (f.original) {
+        f.building.root.visible = false;
+      } else {
+        this.scene.remove(f.group);
+        disposeContent(f.content);
+      }
+    }
+    const i = this.fragments.indexOf(f);
+    if (i >= 0) this.fragments.splice(i, 1);
+    const bi = f.building.fragments.indexOf(f);
+    if (bi >= 0) f.building.fragments.splice(bi, 1);
+  }
+
+  /* ------------------------------------------------------------------ */
+  update(dt) {
+    this.time += dt;
+    let hasDynamic = false;
+    for (const f of this.fragments) if (f.dynamic && !f.dead) { hasDynamic = true; break; }
+    if (hasDynamic) this.physics.step(dt);
+
+    for (const f of this.fragments) {
+      if (!f.dynamic || !f.body || f.dead) continue;
+      const p = f.body.position;
+      const q = f.body.quaternion;
+      f.group.position.set(p.x, p.y, p.z);
+      f.group.quaternion.set(q.x, q.y, q.z, q.w);
+      f.group.updateMatrixWorld(true);
+      this.updateFragmentPlanes(f);
+      this.updateFragmentBox(f);
+      f.centerWorld.set(p.x, p.y, p.z);
+    }
+    for (let i = this.cutGlows.length - 1; i >= 0; i--) {
+      const g = this.cutGlows[i];
+      g.life -= dt;
+      g.mat.opacity = Math.max(0, g.life / g.max) * 0.95;
+      if (g.life <= 0) this.cutGlows.splice(i, 1);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  reset() {
+    for (const f of [...this.fragments]) {
+      if (f.original) {
+        this.physics.remove(f.body);
+        f.building.root.visible = true;
+      } else {
+        this.destroyFragment(f, true);
+      }
+    }
+    for (const b of this.buildings) {
+      b.fragments = [];
+      b.root.visible = true;
+      b.cut = false;
+    }
+    this.fragments = [];
+    this.cutGlows = [];
+    this.cutCount = 0;
+    this.buildingsHit.clear();
+    for (const b of this.buildings) this.spawnInitialFragment(b);
+  }
+}
+
+/* ====================================================================
+   Convex splitting
+   ==================================================================== */
+function makeHull(points) {
+  try {
+    const hull = new ConvexHull().setFromPoints(points);
+    return hull?.faces?.length ? hull : null;
+  } catch {
+    return null;
+  }
+}
+
+function splitConvex(points, n, d, hull = null) {
+  if (!hull) hull = makeHull(points);
+  if (!hull?.faces?.length) return null;
+
+  const pos = [];
+  const neg = [];
+  const cut = [];
+  const seenPos = new Set();
+  const seenNeg = new Set();
+  const seenCut = new Set();
+  const add = (arr, set, p) => {
+    const k = `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`;
+    if (set.has(k)) return;
+    set.add(k);
+    arr.push(p.clone());
+  };
+
+  for (const face of hull.faces) {
+    let edge = face.edge;
+    do {
+      const a = edge.head().point;
+      const b = edge.next.head().point;
+      const sa = n.dot(a) - d;
+      const sb = n.dot(b) - d;
+      if (sa >= -EPS) add(pos, seenPos, a);
+      if (sa <= EPS) add(neg, seenNeg, a);
+      if (Math.abs(sa) <= EPS) add(cut, seenCut, a);
+      if (sa * sb < 0) {
+        const t = sa / (sa - sb);
+        const p = a.clone().lerp(b, t);
+        add(pos, seenPos, p);
+        add(neg, seenNeg, p);
+        add(cut, seenCut, p);
+      }
+      edge = edge.next;
+    } while (edge !== face.edge);
+  }
+
+  if (pos.length < 4 || neg.length < 4 || cut.length < 3) return null;
+  const cap = sortPlanePolygon(cut, n);
+  if (cap.length < 3) return null;
+  return { pos, neg, cut: cap };
+}
+
+function planeHullPolygon(points, n, d, hull = null) {
+  // Intersect a plane with a convex point cloud. This intentionally does not
+  // require a two-sided split: a cap plane is usually a face boundary, so all
+  // fragment points sit on its positive side.
+  if (!hull) hull = makeHull(points);
+  if (!hull?.faces?.length) return null;
+
+  const pts = [];
+  const seen = new Set();
+  const add = (p) => {
+    const k = `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    pts.push(p.clone());
+  };
+  for (const face of hull.faces) {
+    let edge = face.edge;
+    do {
+      const a = edge.head().point;
+      const b = edge.next.head().point;
+      const sa = n.dot(a) - d;
+      const sb = n.dot(b) - d;
+      if (Math.abs(sa) <= 0.0015) add(a);
+      if (sa * sb < 0) {
+        const t = sa / (sa - sb);
+        add(a.clone().lerp(b, t));
+      }
+      edge = edge.next;
+    } while (edge !== face.edge);
+  }
+  if (pts.length < 3) return null;
+  return sortPlanePolygon(pts, n);
+}
+
+function sortPlanePolygon(points, n) {
+  if (points.length < 3) return points;
+  const c = new THREE.Vector3();
+  for (const p of points) c.add(p);
+  c.multiplyScalar(1 / points.length);
+  let u = new THREE.Vector3(1, 0, 0);
+  if (Math.abs(n.x) > 0.9) u.set(0, 1, 0);
+  u.crossVectors(n, u).normalize();
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  return points.slice().sort((a, b) => {
+    const da = a.clone().sub(c);
+    const db = b.clone().sub(c);
+    return Math.atan2(da.dot(v), da.dot(u)) - Math.atan2(db.dot(v), db.dot(u));
+  });
+}
+
+function makePolygonGeometry(pts, n) {
+  const pos = new Float32Array(pts.length * 3);
+  let uAxis = new THREE.Vector3(1, 0, 0);
+  if (Math.abs(n.x) > 0.9) uAxis.set(0, 1, 0);
+  uAxis.crossVectors(n, uAxis).normalize();
+  const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
+  const uv = new Float32Array(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    pos[i * 3] = pts[i].x;
+    pos[i * 3 + 1] = pts[i].y;
+    pos[i * 3 + 2] = pts[i].z;
+    uv[i * 2] = 0.5 + pts[i].dot(uAxis) / 14;
+    uv[i * 2 + 1] = 0.5 + pts[i].dot(vAxis) / 14;
+  }
+  const index = [];
+  for (let i = 1; i < pts.length - 1; i++) index.push(0, i, i + 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/* ====================================================================
+   Cloned building content
+   ==================================================================== */
+function cloneBuildingContent(building, offset) {
+  const materials = [];
+  const root = new THREE.Group();
+  root.position.copy(offset);
+  const walk = (source, target) => {
+    for (const child of source.children) {
+      let c;
+      if (child.isMesh) {
+        const mats = Array.isArray(child.material)
+          ? child.material.map((m) => cloneMaterial(m, materials))
+          : cloneMaterial(child.material, materials);
+        if (child.isInstancedMesh) {
+          c = new THREE.InstancedMesh(child.geometry, mats, child.count);
+          c.instanceMatrix.copy(child.instanceMatrix);
+          c.instanceMatrix.needsUpdate = true;
+          if (child.instanceColor) {
+            c.instanceColor = child.instanceColor.clone();
+            c.instanceColor.needsUpdate = true;
+          }
+          c.count = child.count;
+          c.frustumCulled = false;
+        } else {
+          c = new THREE.Mesh(child.geometry, mats);
+        }
+        c.castShadow = child.castShadow;
+        c.receiveShadow = child.receiveShadow;
+        c.renderOrder = child.renderOrder;
+      } else {
+        c = new THREE.Group();
+      }
+      c.position.copy(child.position);
+      c.quaternion.copy(child.quaternion);
+      c.scale.copy(child.scale);
+      target.add(c);
+      walk(child, c);
+    }
+  };
+  walk(building.root, root);
+  return { root, materials };
+}
+
+function cloneMaterial(m, list) {
+  const c = m.clone();
+  c.userData.cutClone = true;
+  c.clippingPlanes = [];
+  c.clipShadows = true;
+  c.needsUpdate = true;
+  list.push(c);
+  return c;
+}
+
+function disposeContent(root) {
+  root.traverse((o) => {
+    if (o.isMesh) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) if (m?.userData?.cutClone) m.dispose();
+      if (o.isInstancedMesh) o.dispose();
+    }
+  });
+}
+
+/* ====================================================================
+   Geometry / plane / AABB helpers
+   ==================================================================== */
+function boxOf(points) {
+  const box = new THREE.Box3();
+  for (const p of points) box.expandByPoint(p);
+  return box;
+}
+
+function centroidOf(points) {
+  const c = new THREE.Vector3();
+  for (const p of points) c.add(p);
+  return c.multiplyScalar(1 / Math.max(1, points.length));
+}
+
+function distanceToPoints(points, p) {
+  let best = Infinity;
+  for (const q of points) best = Math.min(best, q.distanceToSquared(p));
+  return best;
+}
+
+function containsPoint(points, planes, p) {
+  const box = boxOf(points);
+  if (!box.containsPoint(p)) return false;
+  for (const pl of planes) {
+    if (pl.n.dot(p) - pl.d < -0.06) return false;
+  }
+  return true;
+}
+
+function planeCrossesBox(box, n, d, eps = 0.1) {
+  let min = Infinity, max = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const x = i & 1 ? box.max.x : box.min.x;
+    const y = i & 2 ? box.max.y : box.min.y;
+    const z = i & 4 ? box.max.z : box.min.z;
+    const s = n.x * x + n.y * y + n.z * z - d;
+    if (s < min) min = s;
+    if (s > max) max = s;
+  }
+  return min < -eps && max > eps;
+}
+
+function rayBox(origin, dir, box, maxT) {
+  let tmin = 0, tmax = maxT;
+  const o = [origin.x, origin.y, origin.z];
+  const d = [dir.x, dir.y, dir.z];
+  const lo = [box.min.x, box.min.y, box.min.z];
+  const hi = [box.max.x, box.max.y, box.max.z];
+  for (let i = 0; i < 3; i++) {
+    const inv = 1 / (d[i] || 1e-9);
+    let t1 = (lo[i] - o[i]) * inv;
+    let t2 = (hi[i] - o[i]) * inv;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+  return tmin;
+}

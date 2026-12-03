@@ -1,0 +1,450 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { City } from './city.js';
+import { Effects } from './effects.js';
+import { Player } from './player.js';
+import { SpellSystem } from './spells.js';
+import { UI } from './ui.js';
+import { Audio } from './audio.js';
+import { Physics } from './physics.js';
+import { analyzeGesture, syntheticGesture } from './gesture.js';
+import { CloudUpdate } from './update.js';
+
+const params = new URLSearchParams(location.search);
+const AUTO = params.get('auto') === '1';
+const DEMO = params.get('demo');
+const QUALITY = params.get('quality');
+const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const state = {
+  started: false,
+  paused: false,
+  ready: false,
+  demoDone: false,
+  victory: false,
+};
+
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics;
+let cloudUpdate;
+let introTime = 0;
+let frames = 0, fpsTime = 0, lowFpsChecked = false;
+let focusCrystal = null;
+let focusRing = null;
+let victoryTimer = 0;
+
+boot();
+
+async function boot() {
+  const canvas = document.getElementById('scene');
+  renderer = new THREE.WebGLRenderer({
+    canvas, antialias: true, powerPreference: 'high-performance', stencil: false,
+  });
+  renderer.setPixelRatio(QUALITY === 'low' || IS_TOUCH ? 1 : Math.min(window.devicePixelRatio || 1, 1.65));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = QUALITY !== 'low' && !IS_TOUCH;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.localClippingEnabled = true;
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 700);
+  camera.rotation.order = 'YXZ';
+  scene.add(camera);
+
+  ui = new UI(camera);
+  ui.setLoading(8, '建立渲染器 · 校準魔力透鏡');
+  await sleep(30);
+
+  ui.setLoading(28, '生成地形 · 山脈 · 天空');
+  world = new World(scene, renderer);
+  await sleep(30);
+
+  ui.setLoading(54, '砌築舊城 · 校準切割平面');
+  effects = new Effects(scene);
+  audio = new Audio();
+  physics = new Physics();
+  city = new City(scene, effects, audio, physics, {
+    onCut: (b) => {
+      if (!state.ready) return;
+      ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
+      effects.shake.add(0.24);
+    },
+    onFragment: () => {},
+  });
+  await sleep(30);
+
+  ui.setLoading(78, '澆築立面 · 點亮窗火');
+  player = new Player(camera, canvas, city, {
+    onDraw: (points, active) => ui.setTrail(points, active),
+    onCast: handleCast,
+    onLockChange: handleLockChange,
+    onFootstep: (intensity) => audio.footstep(intensity),
+    onJump: () => audio.jump(),
+    onLand: (intensity) => audio.land(intensity),
+    onPause: () => pauseGame(),
+  });
+  spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
+  buildFocus();
+
+  physics.onImpact = (position, intensity) => {
+    const p = new THREE.Vector3(position.x, position.y, position.z);
+    effects.dust(p, 0x8e7f6d, 2, 1.1, { scale: 1.5 });
+    effects.sparks(p, 0xffc88a, 2, 5);
+    effects.shake.add(Math.min(0.22, intensity * 0.012));
+    const ndc = p.clone().project(camera);
+    audio.chunkImpact?.(Math.min(1, intensity / 12), clamp(ndc.x, -1, 1));
+  };
+
+  player.setToggleMute(() => {
+    if (!audio.ready) audio.init();
+    const muted = !audio.muted;
+    audio.setMuted(muted);
+    ui.toast(muted ? '世界靜音' : '聲音已開啟', muted ? 'MUTED' : 'SOUND ON');
+  });
+
+  ui.setLoading(94, '校準手勢 · 連結城市骨架');
+  setupEvents();
+  resize();
+  await sleep(80);
+
+  clock = new THREE.Clock();
+  state.ready = true;
+  ui.updateStats(city.stats());
+  ui.ready();
+  cloudUpdate = new CloudUpdate(ui);
+  cloudUpdate.start();
+
+  window.__game = {
+    get ready() { return state.ready; },
+    get state() { return { ...state, stats: city.stats() }; },
+    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui,
+    stats: () => city.stats(),
+    lookAt: (x, y, z) => gameLookAt(x, y, z),
+    cast: (kind = 'straight') => debugCast(kind),
+    castRaw: (points) => {
+      const g = analyzeGesture(points);
+      if (!g) return null;
+      spells.cast(g);
+      return summarizeGesture(g);
+    },
+    analyze: (kind) => {
+      const g = analyzeGesture(syntheticGesture(kind, window.innerWidth, window.innerHeight));
+      return g ? summarizeGesture(g) : null;
+    },
+    analyzePoints: (points) => {
+      const g = analyzeGesture(points);
+      return g ? summarizeGesture(g) : null;
+    },
+    reset: resetWorld,
+    menu: returnToMenu,
+    teleport: (x, z) => { player.teleport(x, z); },
+    syncCamera: () => player.snapCamera(),
+  };
+
+  if (AUTO) {
+    await sleep(80);
+    startGame(true);
+    if (DEMO) {
+      setTimeout(() => runDemo(DEMO), 650);
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+function setupEvents() {
+  document.getElementById('start-btn').addEventListener('click', () => startGame(false));
+  document.getElementById('resume-btn').addEventListener('click', async () => {
+    ui.setPaused(false);
+    state.paused = false;
+    audio.click();
+    if (!AUTO) {
+      const ok = await player.requestLock();
+      if (!ok) {
+        state.paused = true;
+        ui.setPaused(true);
+      }
+    }
+  });
+  document.getElementById('menu-btn').addEventListener('click', returnToMenu);
+
+  document.addEventListener('pointerlockerror', () => {
+    if (AUTO || player.isTouch) return;
+    state.paused = true;
+    ui.setPaused(true);
+    ui.toast('無法鎖定滑鼠', '請點擊「繼續世界」再試一次');
+  });
+
+  window.addEventListener('resize', resize);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyR' && state.started) {
+      resetWorld();
+    }
+    if (e.code === 'Enter' && !state.started) {
+      startGame(false);
+    }
+  });
+
+  window.addEventListener('error', (e) => {
+    console.error(e.error || e.message);
+  });
+}
+
+async function startGame(silent) {
+  if (state.started) return;
+  state.started = true;
+  state.paused = false;
+  audio.init();
+  audio.click();
+  ui.start();
+  player.enabled = true;
+  player.snapCamera();
+  if (focusCrystal) focusCrystal.userData.group.visible = true;
+  if (!silent) {
+    if (player.isTouch) {
+      setTimeout(() => ui.toast('單指劃斬 · 雙指轉視角', '左搖桿移動 · 同一棟可無限切'), 700);
+    } else {
+      player.requestLock();
+      setTimeout(() => {
+        if (!player.locked && !AUTO) {
+          state.paused = true;
+          ui.setPaused(true);
+        }
+      }, 900);
+      setTimeout(() => ui.toast('按住左鍵 · 繪出斬擊', '手勢越果斷，威力越強'), 900);
+    }
+  } else {
+    ui.toast('AUTO DEMO', '無限平面切割');
+  }
+}
+
+function pauseGame() {
+  if (!state.started || state.paused) return;
+  state.paused = true;
+  player.cancelDraw();
+  ui.setPaused(true);
+}
+
+function handleCast(points) {
+  const gesture = analyzeGesture(points);
+  if (!gesture) {
+    ui.clearTrail();
+    ui.toast('筆勢太短', '在畫面中劃出更完整的軌跡');
+    return;
+  }
+  spells.cast(gesture);
+  ui.setTrail(points, false);
+  if (state.victory && victoryTimer <= 0) { /* handled in loop */ }
+}
+
+function handleLockChange(locked) {
+  if (!state.started || AUTO || player.isTouch) return;
+  if (locked) {
+    state.paused = false;
+    ui.setPaused(false);
+  } else {
+    state.paused = true;
+    ui.setPaused(true);
+  }
+}
+
+function returnToMenu() {
+  if (!state.started) return;
+  state.started = false;
+  state.paused = false;
+  state.victory = false;
+  victoryTimer = 0;
+  player.cancelDraw();
+  player.enabled = false;
+  player.releaseLock();
+  resetWorld(true);
+  ui.toMenu();
+  if (focusCrystal) focusCrystal.userData.group.visible = false;
+  audio.menu?.();
+}
+
+function resize() {
+  if (!renderer || !camera) return;
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+
+function loop(t) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta());
+  const time = clock.elapsedTime;
+
+  if (!state.started) {
+    introTime += dt;
+    const a = introTime * 0.09;
+    camera.position.set(Math.sin(a) * 12, 4.6 + Math.sin(a * 1.7) * 0.4, 70 + Math.cos(a * 0.8) * 2);
+    camera.lookAt(0, 15 + Math.sin(a * 1.3) * 2, -46);
+  } else {
+    player.update(dt, state.paused);
+    if (!state.paused) {
+      world.update(dt, time);
+      city.update(dt);
+      spells.update(dt);
+      effects.update(dt);
+      const sh = effects.shake.update(dt);
+      camera.position.x += sh.x;
+      camera.position.y += sh.y;
+      camera.position.z += sh.z;
+      camera.rotation.x += sh.pitch;
+      camera.rotation.y += sh.yaw;
+      camera.rotation.z += sh.roll;
+      updateFocus(dt, time);
+    }
+  }
+
+  ui.drawTrail(dt);
+
+  if (state.started) {
+    if (time - (loop.lastStats || 0) > 0.16) {
+      ui.updateStats(city.stats());
+      loop.lastStats = time;
+    }
+  }
+
+  renderer.render(scene, camera);
+
+  frames++;
+  fpsTime += dt;
+  if (fpsTime > 4) {
+    const fps = frames / fpsTime;
+    if (!lowFpsChecked && fps < 32 && QUALITY !== 'low') {
+      lowFpsChecked = true;
+      renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = false;
+      ui.toast('已切換至效能模式', '降低陰影與解析度');
+    }
+    frames = 0;
+    fpsTime = 0;
+    lowFpsChecked = true;
+  }
+}
+
+function updateVictory(dt) {
+  // Reserved for future progression; infinite slicing has no victory state.
+}
+
+function buildFocus() {
+  const group = new THREE.Group();
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0x9ffcff, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), coreMat);
+  crystal.position.set(0.5, -0.36, -0.9);
+  group.add(crystal);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x7ea8ff, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.0025, 4, 40), ringMat);
+  ring.position.copy(crystal.position);
+  group.add(ring);
+  const rune = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.0018, 3, 6), ringMat.clone());
+  rune.position.copy(crystal.position);
+  rune.rotation.set(1.1, 0.5, 0.4);
+  group.add(rune);
+  camera.add(group);
+  group.visible = false;
+  focusCrystal = crystal;
+  focusRing = ring;
+  group.userData.rune = rune;
+  focusCrystal.userData.group = group;
+}
+
+function updateFocus(dt, t) {
+  if (!focusCrystal) return;
+  const group = focusCrystal.userData.group;
+  const drawing = document.body.classList.contains('drawing');
+  const targetScale = drawing ? 1.45 : 1;
+  const s = group.userData.focusScale ?? 1;
+  const ns = s + (targetScale - s) * Math.min(1, dt * 9);
+  group.userData.focusScale = ns;
+  focusCrystal.scale.setScalar(ns);
+  focusCrystal.rotation.y = t * 0.8;
+  focusCrystal.rotation.x = Math.sin(t * 0.9) * 0.3;
+  focusCrystal.position.y = -0.36 + Math.sin(t * 1.4) * 0.008;
+  if (focusRing) {
+    focusRing.scale.setScalar(ns);
+    focusRing.rotation.x = t * 0.6;
+    focusRing.rotation.y = t * 0.4;
+    focusRing.position.y = focusCrystal.position.y;
+  }
+  const rune = group.userData.rune;
+  if (rune) {
+    rune.scale.setScalar(ns);
+    rune.rotation.z = t * 0.8;
+    rune.position.y = focusCrystal.position.y;
+  }
+}
+
+/* ---------------- debug / demo helpers ---------------- */
+function gameLookAt(x, y, z) {
+  const eye = new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z);
+  const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+  const horiz = Math.hypot(dx, dz);
+  player.yaw = Math.atan2(-dx, -dz);
+  player.pitch = Math.atan2(dy, horiz);
+  player.snapCamera();
+}
+
+function summarizeGesture(g) {
+  return {
+    key: g.key, name: g.spell.name, type: g.spell.type,
+    power: +g.power.toFixed(2), tier: g.tier,
+    sharpness: +g.sharpness.toFixed(2), reach: g.reach,
+    peakSpeed: Math.round(g.peakSpeed), curve: g.curvePercent,
+    direction: g.directionLabel, reversals: g.reversals, closure: +g.closure.toFixed(2),
+  };
+}
+
+function debugCast(kind) {
+  const g = analyzeGesture(syntheticGesture(kind, window.innerWidth, window.innerHeight));
+  if (!g) return null;
+  spells.cast(g);
+  return summarizeGesture(g);
+}
+
+async function runDemo(kind) {
+  if (!state.started) return;
+  const target =
+    city.buildings.find((b) => b.name === '審判廳') ||
+    city.buildings.find((b) => b.name === '月影邸') ||
+    city.buildings[0];
+  gameLookAt(target.cx, target.baseY + 7, target.cz);
+  ui.toast(`DEMO · ${target.name}`, '裂空斬 · 單刀平面切割');
+  await sleep(550);
+  const summarized = debugCast(kind);
+  if (summarized) {
+    // eslint-disable-next-line no-console
+    console.log('demo cast', summarized);
+  }
+}
+
+function resetWorld(silent = false) {
+  city.reset();
+  effects.clear();
+  spells.reset();
+  player.teleport(0, 64);
+  ui.updateStats(city.stats());
+  ui.setCombo(0, false);
+  state.victory = false;
+  victoryTimer = 0;
+  if (!silent) {
+    ui.toast('世界已重構', '所有建築恢復原狀');
+    audio.click();
+  }
+}
+
+// expose early for automation before boot completes
+window.__game = { ready: false };

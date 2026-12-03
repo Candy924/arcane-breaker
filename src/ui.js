@@ -1,0 +1,358 @@
+import * as THREE from 'three';
+import { PX_TO_METERS, MIN_REACH, MAX_REACH } from './gesture.js';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export class UI {
+  constructor(camera) {
+    this.camera = camera;
+    this.$ = (id) => document.getElementById(id);
+    this.fx = this.$('fx');
+    this.ctx = this.fx.getContext('2d');
+    this.trailPoints = [];
+    this.trailActive = false;
+    this.trailFade = 0;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.castHideTimer = 0;
+    this.toastTimer = 0;
+    this.hitTimer = 0;
+    this.slashFx = null;
+    this.introHidden = false;
+    this._resize();
+    window.addEventListener('resize', () => this._resize());
+  }
+
+  _resize() {
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.fx.width = Math.floor(this.width * this.dpr);
+    this.fx.height = Math.floor(this.height * this.dpr);
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
+  setLoading(pct, text) {
+    const bar = this.$('loading-bar');
+    if (bar) bar.style.width = `${pct}%`;
+    if (text) this.$('loading-text').textContent = text;
+  }
+
+  ready() {
+    const loading = this.$('loading');
+    if (loading) {
+      this.setLoading(100, '世界已就緒');
+      loading.classList.add('done');
+    }
+  }
+
+  start() {
+    document.body.classList.add('playing');
+    const intro = this.$('intro');
+    if (intro) intro.classList.remove('force-visible');
+    this.introHidden = true;
+    setTimeout(() => {
+      const guide = this.$('gesture-guide');
+      if (guide) guide.style.opacity = '0.38';
+    }, 14000);
+  }
+
+  setPaused(paused) {
+    this.$('pause').classList.toggle('hidden', !paused);
+    if (paused) document.body.classList.add('paused');
+    else document.body.classList.remove('paused');
+  }
+
+  toMenu() {
+    document.body.classList.remove('playing');
+    document.body.classList.remove('drawing');
+    document.body.classList.remove('paused');
+    const intro = this.$('intro');
+    if (intro) {
+      intro.classList.remove('hidden');
+      intro.classList.add('force-visible');
+    }
+    this.$('pause').classList.add('hidden');
+    this.$('cast-readout').classList.add('hidden');
+    this.$('toast').classList.remove('show');
+    this.$('floating-layer').innerHTML = '';
+    this.clearTrail();
+    this.setCombo(0, false);
+    this.slashFx = null;
+    this.trailFade = 0;
+    this.ctx.clearRect(0, 0, this.width, this.height);
+  }
+
+  updateStats(stats) {
+    this.$('stat-blocks').textContent = stats.cuts;
+    this.$('stat-buildings').textContent = stats.pieces;
+    this.$('destruction-pct').textContent = `${(stats.percent * 100).toFixed(1)}%`;
+    this.$('destruction-bar').style.width = `${clamp(stats.percent * 100, 0, 100)}%`;
+    this.$('objective-text').textContent = `已切 ${stats.cuts} 刀 · 同一棟可無限切割`;
+  }
+
+  setCombo(n, bump) {
+    const el = this.$('combo');
+    this.$('stat-combo').textContent = `×${Math.max(1, n)}`;
+    if (n >= 2) {
+      el.classList.add('show');
+      el.querySelector('b').textContent = `×${n}`;
+      if (bump) {
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+      }
+    } else {
+      el.classList.remove('show');
+    }
+  }
+
+  showCast(gesture, extra = {}) {
+    const el = this.$('cast-readout');
+    if (!el) return;
+    this.$('cast-name').textContent = gesture.spell.name;
+    this.$('cast-tier').textContent = gesture.tier;
+    this.$('cast-type').textContent = `${gesture.spell.type} · ${gesture.spell.en}`;
+    this.$('cast-direction').textContent = `${gesture.directionLabel}${extra.cutLabel ? ' · ' + extra.cutLabel : ''}`;
+    this.$('cast-speed').textContent = Math.round(gesture.peakSpeed).toLocaleString();
+    this.$('cast-sharp').textContent = `${gesture.sharpPercent ?? Math.round(gesture.sharpness * 100)}%`;
+    this.$('cast-range').textContent = `${Math.round(extra.reach ?? gesture.reach)}m`;
+    this.$('cast-blocks').textContent = extra.blocks ?? 0;
+    this.$('cast-power-bar').style.width = `${Math.round(gesture.power * 100)}%`;
+
+    el.classList.remove('hidden');
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+    clearTimeout(this.castHideTimer);
+    this.castHideTimer = setTimeout(() => el.classList.add('hidden'), 6500);
+  }
+
+  setCastBlocks(n) {
+    const el = this.$('cast-blocks');
+    if (el) el.textContent = Math.round(n).toLocaleString();
+  }
+
+  hideCast() {
+    const el = this.$('cast-readout');
+    if (el) el.classList.add('hidden');
+  }
+
+  toast(main, sub = '') {
+    const el = this.$('toast');
+    if (!el) return;
+    el.innerHTML = `${main}${sub ? `<small>${sub}</small>` : ''}`;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  floatAt(world, text, cls = '') {
+    const layer = this.$('floating-layer');
+    if (!layer || !this.camera) return;
+    const v = world.clone().project(this.camera);
+    if (v.z > 1) return;
+    const x = clamp((v.x * 0.5 + 0.5) * this.width, 40, this.width - 40);
+    const y = clamp((-v.y * 0.5 + 0.5) * this.height, 50, this.height - 50);
+    const span = document.createElement('span');
+    span.className = `float-dmg ${cls}`;
+    span.textContent = text;
+    span.style.left = `${x}px`;
+    span.style.top = `${y}px`;
+    layer.appendChild(span);
+    setTimeout(() => span.remove(), 1200);
+  }
+
+  hitMarker(count) {
+    const el = this.$('reticle');
+    if (!el) return;
+    el.classList.remove('hit');
+    void el.offsetWidth;
+    el.classList.add('hit');
+  }
+
+  showUpdate(version) {
+    const el = this.$('update-banner');
+    if (!el) return;
+    const text = this.$('update-text');
+    if (text) {
+      text.textContent = `雲端已更新${version?.version ? ` · build ${version.version}` : ''}`;
+    }
+    el.classList.remove('hidden');
+    const btn = this.$('update-reload');
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', () => location.reload());
+    }
+  }
+
+  flashScreen(amount) {
+    const el = this.$('flash');
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.opacity = String(clamp(amount, 0, 0.85));
+    void el.offsetWidth;
+    el.style.transition = 'opacity 0.6s ease-out';
+    el.style.opacity = '0';
+  }
+
+  slashFeedback(dir, sharpness = 0.5, power = 0.5) {
+    const len = Math.hypot(dir.x, dir.y) || 1;
+    this.slashFx = {
+      angle: Math.atan2(dir.y / len, dir.x / len),
+      life: 0.2 + sharpness * 0.11,
+      max: 0.2 + sharpness * 0.11,
+      sharpness,
+      power,
+    };
+  }
+
+  _drawSlashFx(dt) {
+    if (!this.slashFx) return;
+    const fx = this.slashFx;
+    fx.life -= dt;
+    if (fx.life <= 0) { this.slashFx = null; return; }
+    const t = 1 - fx.life / fx.max;
+    const ctx = this.ctx;
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const len = Math.hypot(this.width, this.height) * 0.92;
+    const alpha = (1 - t) * (0.72 + fx.sharpness * 0.28);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(cx, cy);
+    ctx.rotate(fx.angle);
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'rgba(150,245,255,0.95)';
+    ctx.shadowBlur = 34;
+    ctx.lineCap = 'round';
+    const grad = ctx.createLinearGradient(-len / 2, 0, len / 2, 0);
+    grad.addColorStop(0, 'rgba(90,210,255,0)');
+    grad.addColorStop(0.18, 'rgba(120,235,255,0.55)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.82, 'rgba(150,245,255,0.55)');
+    grad.addColorStop(1, 'rgba(90,210,255,0)');
+    ctx.strokeStyle = grad;
+    for (let i = -2; i <= 2; i++) {
+      ctx.globalAlpha = alpha * (i === 0 ? 1 : 0.36);
+      ctx.lineWidth = i === 0 ? 3.4 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-len / 2, i * 2.8);
+      ctx.lineTo(len / 2, i * 2.8 + Math.sin(i) * 2);
+      ctx.stroke();
+    }
+    // white-hot leading edge
+    ctx.globalAlpha = alpha * (1 - t);
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 1.1;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(-len / 2, 0);
+    ctx.lineTo(len / 2, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  setTrail(points, active) {
+    this.trailPoints = points || [];
+    this.trailActive = active;
+    if (active) this.trailFade = 1;
+  }
+
+  clearTrail() {
+    this.trailPoints = [];
+    this.trailActive = false;
+    this.trailFade = 1;
+  }
+
+  drawTrail(dt) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+    this._drawSlashFx(dt);
+    if (this.trailActive && this.trailPoints.length > 1) {
+      let len = 0;
+      for (let i = 1; i < this.trailPoints.length; i++) {
+        len += Math.hypot(
+          this.trailPoints[i].x - this.trailPoints[i - 1].x,
+          this.trailPoints[i].y - this.trailPoints[i - 1].y
+        );
+      }
+      const reach = Math.min(MAX_REACH, Math.max(MIN_REACH, len * PX_TO_METERS));
+      const el = this.$('draw-range');
+      if (el) el.innerHTML = `咒距 <b>${Math.round(reach)}</b> m`;
+    }
+    if (!this.trailActive) {
+      if (this.trailFade <= 0) return;
+      this.trailFade -= dt * 3.4;
+    }
+    if (!this.trailPoints.length) return;
+    const pts = this.trailPoints;
+    const alpha = this.trailActive ? 1 : clamp(this.trailFade, 0, 1);
+    if (alpha <= 0) return;
+
+    const n = pts.length;
+    const start = pts[Math.max(0, n - 170)];
+    const end = pts[n - 1];
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha;
+
+    const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+    grad.addColorStop(0, 'rgba(94, 226, 255, 0.12)');
+    grad.addColorStop(0.45, 'rgba(120, 240, 255, 0.85)');
+    grad.addColorStop(0.8, 'rgba(220, 130, 255, 0.95)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 1)');
+
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y);
+    for (let i = Math.max(1, n - 170); i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.strokeStyle = grad;
+    ctx.shadowColor = 'rgba(130, 235, 255, 0.9)';
+    ctx.shadowBlur = 26;
+    ctx.globalAlpha = alpha * 0.35;
+    ctx.lineWidth = 13;
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha;
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // tip flare
+    const tip = ctx.createRadialGradient(end.x, end.y, 0, end.x, end.y, 26);
+    tip.addColorStop(0, 'rgba(255,255,255,1)');
+    tip.addColorStop(0.25, 'rgba(150,245,255,0.85)');
+    tip.addColorStop(1, 'rgba(120,80,255,0)');
+    ctx.fillStyle = tip;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    // rune ring around the tip
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.strokeStyle = 'rgba(190,250,255,0.9)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 13 + Math.sin(performance.now() * 0.01) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  setAmbientMode(mode) {
+    document.body.dataset.mode = mode;
+  }
+}
