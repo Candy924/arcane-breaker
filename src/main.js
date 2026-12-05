@@ -321,8 +321,16 @@ function updateSkillPanel(initial = false) {
       ? `${skill.need} 棟 · ${skill.gesture}`
       : `${kills}/${skill.need} 棟 · ${skill.gesture}`;
     if (!initial && skillUiReady && unlocked && skillLastKills < skill.need) {
-      ui.toast(`解鎖：${skill.name}`, `${skill.gesture} · ${skill.desc}`);
-      effects.shake.add(0.12);
+      ui.toast(`技能解鎖 · ${skill.name}`, `${skill.need} 棟 · ${skill.gesture} — ${skill.desc}`);
+      ui.showCast({
+        spell: { name: `解鎖 · ${skill.name}`, type: '技能覺醒', en: 'UNLOCKED' },
+        tier: 'NEW', peakSpeed: 0, sharpPercent: 100, sharpness: 1,
+        power: 1, reach: 0, directionLabel: skill.gesture,
+      }, { blocks: 0, reach: 0, cutLabel: skill.gesture, special: true });
+      ui.skillRowPulse(skill.id);
+      ui.flashScreen(0.18);
+      audio.skillUnlock?.();
+      effects.shake.add(0.2);
     }
   }
   skillLastKills = kills;

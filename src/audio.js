@@ -204,6 +204,21 @@ export class Audio {
     this.tone(60, 28, 1.2, 0.12, 'sine');
   }
 
+  skillCast() {
+    if (!this.ready) return;
+    this.tone(150, 46, 0.75, 0.16, 'sawtooth');
+    this.tone(680, 180, 0.55, 0.06, 'triangle', 0.02);
+    this.noise(0.7, 0.18, { type: 'bandpass', f0: 1800, f1: 240, Q: 0.7, attack: 0.01 });
+  }
+
+  skillUnlock() {
+    if (!this.ready) return;
+    this.tone(523, 1046, 0.75, 0.075, 'triangle');
+    this.tone(659, 1318, 0.9, 0.05, 'sine', 0.08);
+    this.tone(784, 1568, 1.1, 0.04, 'sine', 0.16);
+    this.noise(0.5, 0.025, { type: 'highpass', f0: 2400, f1: 6000, Q: 0.7 });
+  }
+
   click() {
     if (!this.ready) return;
     this.tone(900, 620, 0.07, 0.025, 'sine');

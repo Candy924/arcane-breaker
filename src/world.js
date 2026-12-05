@@ -78,8 +78,6 @@ export class World {
 
     this.buildSky();
     this.buildLights();
-    this.buildTerrain();
-    this.buildOuterGround();
     this.buildRoadGrid();
     this.buildPlaza();
     this.buildProps();

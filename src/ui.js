@@ -126,6 +126,7 @@ export class UI {
     this.$('cast-power-bar').style.width = `${Math.round(gesture.power * 100)}%`;
 
     el.classList.remove('hidden');
+    el.classList.toggle('special', !!extra.special);
     el.style.animation = 'none';
     void el.offsetWidth;
     el.style.animation = '';
@@ -152,6 +153,15 @@ export class UI {
     el.classList.add('show');
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  skillRowPulse(id) {
+    const row = document.querySelector(`.skill-row[data-skill="${id}"]`);
+    if (!row) return;
+    row.classList.remove('pulse');
+    row.style.background = 'rgba(121, 244, 255, 0.24)';
+    clearTimeout(row._pulseTimer);
+    row._pulseTimer = setTimeout(() => { row.style.background = ''; }, 900);
   }
 
   floatAt(world, text, cls = '') {
@@ -332,20 +342,20 @@ export class UI {
 
     ctx.strokeStyle = grad;
     ctx.shadowColor = 'rgba(130, 235, 255, 0.9)';
-    ctx.shadowBlur = 26;
-    ctx.globalAlpha = alpha * 0.35;
-    ctx.lineWidth = 13;
+    ctx.shadowBlur = 10;
+    ctx.globalAlpha = alpha * 0.2;
+    ctx.lineWidth = 5;
     ctx.stroke();
 
-    ctx.globalAlpha = alpha * 0.95;
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 4.2;
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
     ctx.globalAlpha = alpha;
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 0.8;
     ctx.stroke();
 
     // tip flare

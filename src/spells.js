@@ -65,12 +65,12 @@ function pathMaterial(colorA, colorB) {
       varying vec2 vUv;
       void main() {
         if (vUv.y > uProgress) discard;
-        float edge = smoothstep(0.0, 0.24, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
-        float core = smoothstep(0.43, 0.5, vUv.x) * (1.0 - smoothstep(0.5, 0.57, vUv.x));
-        float tip = 1.0 - smoothstep(0.92, 1.0, vUv.y);
+        float edge = smoothstep(0.0, 0.36, vUv.x) * smoothstep(1.0, 0.64, vUv.x);
+        float core = smoothstep(0.46, 0.5, vUv.x) * (1.0 - smoothstep(0.5, 0.54, vUv.x));
+        float tip = 1.0 - smoothstep(0.94, 1.0, vUv.y);
         vec3 col = mix(uColorA, uColorB, vUv.y);
-        col = mix(col, vec3(1.0), core * 0.92);
-        gl_FragColor = vec4(col * 1.5, edge * tip * uOpacity);
+        col = mix(col, vec3(1.0), core * 0.35);
+        gl_FragColor = vec4(col * 1.05, edge * tip * uOpacity);
       }
     `,
   });
@@ -235,7 +235,8 @@ export class SpellSystem {
       world.push(origin.clone().addScaledVector(raycaster.ray.direction, distance));
     }
 
-    const halfWidth = (0.021 + power * 0.021) * distance;
+    const pixelWorld = (2 * distance * Math.tan((this.camera.fov * Math.PI / 180) * 0.5)) / window.innerHeight;
+    const halfWidth = pixelWorld * (0.8 + power * 0.7);
     const positions = [];
     const uvs = [];
     const indices = [];
@@ -276,7 +277,7 @@ export class SpellSystem {
       object: mesh, age: 0, life: flight + 0.24,
       update: (obj, t) => {
         obj.material.uniforms.uProgress.value = Math.min(1, t * 1.8);
-        obj.material.uniforms.uOpacity.value = (1 - t) * 0.92;
+        obj.material.uniforms.uOpacity.value = (1 - t) * 0.42;
       },
       dispose: () => { geo.dispose(); mat.dispose(); },
     });
@@ -345,10 +346,16 @@ export class SpellSystem {
     this.specialCd = 1.8;
     this.hand.swing(g.direction, 1);
     this.haptic([0, 40, 20, 70, 20, 40]);
-    this.effects.shake.add(0.7);
+    this.effects.shake.add(0.95);
     this.audio?.boom?.();
     this.audio?.rumble?.();
-    this.ui.flashScreen(0.22);
+    this.audio?.skillCast?.();
+    this.ui.flashScreen(0.3);
+    const meta = kind === 'spatial'
+      ? ['空間斬', '半徑 42m · 水平腰斬']
+      : kind === 'rift'
+        ? ['崩界斬', '三道平行裂縫 · 整排切開']
+        : ['終焉 · 無相', '半徑 82m · 多向粉碎'];
 
     let total = 0;
     const run = (n, point, radius) => {
@@ -372,7 +379,6 @@ export class SpellSystem {
       run(new THREE.Vector3(0, 1, 0), new THREE.Vector3(anchor.x, 2.0, anchor.z), 42);
       this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 22, 0.9, 0.8);
       this.effects.flashLight(anchor, 0x9fe8ff, 90, 0.6);
-      this.ui.toast('空間斬', '面前的一切被水平腰斬');
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
         const p = anchor.clone().addScaledVector(right, off);
@@ -380,7 +386,6 @@ export class SpellSystem {
         this.effects.shockwave(p, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 12, 0.6, 0.5);
       }
       this.effects.flashLight(anchor, 0x9fe8ff, 75, 0.5);
-      this.ui.toast('崩界斬', '三道平行裂縫同時展開');
     } else {
       const dirs = [
         new THREE.Vector3(0, 1, 0),
@@ -394,10 +399,16 @@ export class SpellSystem {
       }
       this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0xd6f7ff, 36, 1.15, 1.1);
       this.effects.flashLight(anchor, 0xd6f7ff, 140, 0.8);
-      this.ui.toast('終焉 · 無相', '整個街區被多向切碎');
     }
 
     this.registerDamage(total, anchor);
+    this.ui.floatAt(anchor, meta[0], 'skill');
+    this.ui.showCast({
+      spell: { name: meta[0], type: '特殊技能', en: 'SKILL' },
+      tier: '極', peakSpeed: g.peakSpeed, sharpPercent: 100, sharpness: 1,
+      power: 1, reach: 100, directionLabel: '全向',
+    }, { blocks: total, reach: 100, cutLabel: meta[1], special: true });
+    this.ui.skillRowPulse(kind);
     if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');
     this.activeCast = {
       name: kind === 'spatial' ? '空間斬' : kind === 'rift' ? '崩界斬' : '終焉 · 無相',
