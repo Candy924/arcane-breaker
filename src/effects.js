@@ -442,10 +442,10 @@ export class ScreenShake {
 export class Effects {
   constructor(scene) {
     this.scene = scene;
-    this.particles = new ParticleCloud(scene, 4200);
+    this.particles = new ParticleCloud(scene, 3000);
     this.shockwaves = new ShockwaveSystem(scene);
     this.flashes = new FlashSystem(scene);
-    this.debris = new DebrisSystem(scene, 760);
+    this.debris = new DebrisSystem(scene, 480);
     this.shake = new ScreenShake();
     this.light = new THREE.PointLight(0x9ffcff, 0, 46, 2);
     this.scene.add(this.light);
@@ -489,9 +489,9 @@ export class Effects {
       this.shockwave(pos, up, color, 12.0 * scale, 0.85, 0.045);
     }
     this.flash(pos, color, 2.8 + power * 2.4, 0.24);
-    this.sparks(pos, color, Math.floor(18 + power * 30), 8 + power * 12);
-    this.dust(pos, 0x9a8a78, Math.floor(8 + power * 12), 2.4 * scale, { scale: 1.15, alpha: 0.9 });
-    this.shards(pos, color, Math.floor(14 + power * 26), power);
+    this.sparks(pos, color, Math.floor(14 + power * 20), 8 + power * 10);
+    this.dust(pos, 0x9a8a78, Math.floor(6 + power * 8), 2.4 * scale, { scale: 1.15, alpha: 0.9 });
+    this.shards(pos, color, Math.floor(9 + power * 15), power);
     this.flashLight(pos, color, 28 + power * 34, 0.3);
     this.shake.add(0.24 + power * 0.24);
   }

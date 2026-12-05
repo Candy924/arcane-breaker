@@ -94,7 +94,6 @@ async function boot() {
     onCut: (b) => {
       if (!state.ready) return;
       ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
-      effects.shake.add(0.24);
       ui.updateStats(city.stats());
       updateSkillPanel();
     },

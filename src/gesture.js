@@ -24,7 +24,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 /** Screen-space gesture length -> world reach. 5 px = 1 m. */
 export const PX_TO_METERS = 0.4;
 export const MIN_REACH = 16;
-export const MAX_REACH = 800;
+export const MAX_REACH = 360;
 
 function angleWrap(a) {
   while (a > Math.PI) a -= TAU;

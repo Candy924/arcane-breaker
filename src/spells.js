@@ -288,12 +288,14 @@ export class SpellSystem {
 
   onCutArrive(info, gesture, aim) {
     if (!info?.center) return;
-    const color = gesture.spell.color;
-    this.spawnCutFlash(info.center, aim.clone(), color, 5 + gesture.power * 5);
-    this.effects.sparks(info.center, 0xe6ffff, 14 + Math.floor(gesture.power * 14), 11);
-    this.effects.flashLight(info.center, color, 20 + gesture.power * 14, 0.24);
-    this.effects.shake.add(0.08 + gesture.sharpness * 0.08);
-    this.haptic([0, 10, 6, 16]);
+    if (info.firstCut) {
+      const color = gesture.spell.color;
+      this.spawnCutFlash(info.center, aim.clone(), color, 5 + gesture.power * 5);
+      this.effects.sparks(info.center, 0xe6ffff, 14 + Math.floor(gesture.power * 14), 11);
+      this.effects.flashLight(info.center, color, 20 + gesture.power * 14, 0.24);
+      this.effects.shake.add(0.08 + gesture.sharpness * 0.08);
+      this.haptic([0, 10, 6, 16]);
+    }
     this.registerDamage(1, info.center);
   }
 
@@ -440,8 +442,8 @@ export class SpellSystem {
       total += result.cuts;
       for (const c of result.centers || []) {
         this.spawnCutFlash(c, aim, 0x9fe8ff, 5);
-        this.effects.shards(c, 0x9fe8ff, 4, 0.8);
-        this.effects.sparks(c, 0x9fe8ff, 7, 9);
+        this.effects.shards(c, 0x9fe8ff, 3, 0.8);
+        this.effects.sparks(c, 0x9fe8ff, 5, 8);
       }
       return result;
     };
@@ -465,8 +467,8 @@ export class SpellSystem {
       total += beam.cuts;
       for (const c of beam.centers || []) {
         this.spawnCutFlash(c, aim, 0x9fe8ff, 6);
-        this.effects.shards(c, 0x9fe8ff, 6, 1);
-        this.effects.sparks(c, 0x9fe8ff, 10, 10);
+        this.effects.shards(c, 0x9fe8ff, 4, 1);
+        this.effects.sparks(c, 0x9fe8ff, 7, 9);
       }
       this.effects.skillLine(origin, lineDir, 420, 0x9fe8ff);
       this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.2, 1.0, false);

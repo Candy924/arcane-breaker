@@ -132,6 +132,7 @@ export class City {
       b.root.visible = true;
       b.fragments = [];
       b.cut = false;
+      b.everCut = false;
       this.spawnInitialFragment(b);
       if (b.school) this.buildSchoolYard(b);
     }
@@ -234,6 +235,7 @@ export class City {
       b.root.position.y = def.baseY;
     }
     b.fragments = [];
+    b.everCut = false;
     this.scene.add(b.root);
     this.buildings.push(b);
     this.spawnInitialFragment(b);
@@ -387,6 +389,7 @@ export class City {
       material: 'concrete',
       peopleCuts: 0,
       carsCuts: 0,
+      firstCuts: new Set(),
     };
 
     if (arrivalSpeed > 0) {
@@ -444,20 +447,27 @@ export class City {
       result.cuts++;
       result.pieces++;
       result.buildings.add(f.building);
+      const firstCut = !f.building.everCut;
+      if (firstCut) {
+        f.building.everCut = true;
+        result.firstCuts.add(f.building);
+      }
       result.fragments.push(split.a, split.b);
       const md = materialOf(f.building.material);
       result.material = f.building.material || 'concrete';
       if (split.center) {
         result.centers.push(split.center);
         result.impact.lerp(split.center, 0.35);
-        const edge = split.edgePoints || [];
-        const step = Math.max(1, Math.floor(edge.length / 4));
-        for (let i = 0; i < edge.length; i += step) {
-          this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
-          this.fx.sparks(edge[i], md.spark, 3, 4);
+        if (firstCut) {
+          const edge = split.edgePoints || [];
+          const step = Math.max(1, Math.floor(edge.length / 4));
+          for (let i = 0; i < edge.length; i += step) {
+            this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
+            this.fx.sparks(edge[i], md.spark, 3, 4);
+          }
+          this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
+          this.fx.sparks(split.center, md.spark, 8, 6);
         }
-        this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
-        this.fx.sparks(split.center, md.spark, 8, 6);
       }
     }
 
@@ -485,11 +495,13 @@ export class City {
     if (result.cuts > 0) {
       const md = materialOf(result.material);
       this.audio?.cut?.(sharpness, result.buildings.size, result.material);
-      this.audio?.boom?.();
-      this.audio?.rumble?.();
-      this.fx.dust(result.impact, md.dust, 20, 4.6, { scale: 2.5 * md.scale, alpha: 1.2 });
-      this.fx.sparks(result.impact, md.spark, 18 + Math.floor(sharpness * 14), 8);
-      this.audio?.impact?.(0.28);
+      if (result.firstCuts.size > 0) {
+        this.audio?.boom?.();
+        this.audio?.rumble?.();
+        this.fx.dust(result.impact, md.dust, 20, 4.6, { scale: 2.5 * md.scale, alpha: 1.2 });
+        this.fx.sparks(result.impact, md.spark, 18 + Math.floor(sharpness * 14), 8);
+        this.audio?.impact?.(0.28);
+      }
       for (const b of result.buildings) {
         this.buildingsHit.add(b.id);
         this.recordBuildingCut(b.id);
@@ -939,8 +951,10 @@ export class City {
     const md = materialOf(f.building.material);
     this.buildingsHit.add(f.building.id);
     this.recordBuildingCut(f.building.id);
+    const firstCut = !f.building.everCut;
+    if (firstCut) f.building.everCut = true;
     f.building.cut = true;
-    if (split.center) {
+    if (split.center && firstCut) {
       const edge = split.edgePoints || [];
       const step = Math.max(1, Math.floor(edge.length / 4));
       for (let i = 0; i < edge.length; i += step) {
@@ -956,6 +970,7 @@ export class City {
       center: split.center,
       edgePoints: split.edgePoints,
       building: f.building,
+      firstCut,
       material: md,
     });
   }
@@ -1045,6 +1060,7 @@ export class City {
       b.fragments = [];
       b.root.visible = true;
       b.cut = false;
+      b.everCut = false;
     }
     this.fragments = [];
     this.cutGlows = [];
