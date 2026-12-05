@@ -211,6 +211,13 @@ export class Audio {
     this.noise(0.7, 0.18, { type: 'bandpass', f0: 1800, f1: 240, Q: 0.7, attack: 0.01 });
   }
 
+  spatial() {
+    if (!this.ready) return;
+    this.noise(0.85, 0.18, { type: 'bandpass', f0: 2400, f1: 260, Q: 1.3, attack: 0.01 });
+    this.tone(520, 72, 0.8, 0.1, 'sawtooth');
+    this.tone(1600, 380, 0.45, 0.035, 'sine', 0.04);
+  }
+
   skillUnlock() {
     if (!this.ready) return;
     this.tone(523, 1046, 0.75, 0.075, 'triangle');

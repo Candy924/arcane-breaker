@@ -1,8 +1,48 @@
 import * as THREE from 'three';
 import { heightAt } from './world.js';
+import { qualityRank } from './quality.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
+
+function fissureTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 64);
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, 'rgba(150,245,255,0)');
+  g.addColorStop(0.3, 'rgba(190,252,255,0.5)');
+  g.addColorStop(0.5, 'rgba(255,255,255,1)');
+  g.addColorStop(0.7, 'rgba(190,252,255,0.5)');
+  g.addColorStop(1, 'rgba(150,245,255,0)');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 4;
+  ctx.shadowColor = 'rgba(130,240,255,0.95)';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  let y = 32;
+  ctx.moveTo(0, y);
+  for (let x = 0; x <= 512; x += 12) {
+    y = 32 + rand(-8, 8);
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 22; i++) {
+    const x = rand(0, 512);
+    const y0 = 32 + rand(-5, 5);
+    ctx.beginPath();
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x + rand(-16, 16), y0 + rand(-22, 22));
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
 
 function glowTexture(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0.2)', size = 128) {
   const c = document.createElement('canvas');
@@ -417,10 +457,14 @@ class FlashSystem {
 }
 
 export class ScreenShake {
-  constructor() { this.trauma = 0; this.time = 0; }
-  add(amount) { this.trauma = clamp(this.trauma + amount, 0, 1); }
+  constructor() { this.trauma = 0; this.time = 0; this.enabled = true; }
+  add(amount) {
+    if (!this.enabled) return;
+    this.trauma = clamp(this.trauma + amount, 0, 1);
+  }
   update(dt) {
     this.time += dt;
+    if (!this.enabled) { this.trauma = 0; return { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, trauma: 0 }; }
     this.trauma = Math.max(0, this.trauma - dt * 1.35);
     const s = this.trauma * this.trauma;
     const n = (a, b) => Math.sin(this.time * a + b) * 0.6 + Math.sin(this.time * a * 2.3 + b * 1.7) * 0.4;
@@ -453,6 +497,8 @@ export class Effects {
     this.lightMax = 0.35;
     this.lightIntensity = 0;
     this.beams = [];
+    this.fissures = [];
+    this.fissureTex = fissureTexture();
 
     this.tmp = new THREE.Vector3();
   }
@@ -494,6 +540,56 @@ export class Effects {
     this.shards(pos, color, Math.floor(9 + power * 15), power);
     this.flashLight(pos, color, 28 + power * 34, 0.3);
     this.shake.add(0.24 + power * 0.24);
+  }
+
+  spatialFissure(point, dir, normal, length = 10, color = 0x9fe8ff, life = 2.4) {
+    const d = dir.clone(); d.y = 0;
+    if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
+    d.normalize();
+    const n = normal.clone().normalize();
+    const side = new THREE.Vector3().crossVectors(n, d).normalize();
+    const c = point.clone().addScaledVector(n, 0.045);
+    const hl = length * 0.5;
+    const hw = 0.32;
+    const a = c.clone().addScaledVector(d, -hl).addScaledVector(side, -hw);
+    const b = c.clone().addScaledVector(d, hl).addScaledVector(side, -hw);
+    const e = c.clone().addScaledVector(d, hl).addScaledVector(side, hw);
+    const f = c.clone().addScaledVector(d, -hl).addScaledVector(side, hw);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([
+      a.x, a.y, a.z, b.x, b.y, b.z, e.x, e.y, e.z,
+      a.x, a.y, a.z, e.x, e.y, e.z, f.x, f.y, f.z,
+    ], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+      0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1,
+    ], 2));
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.fissureTex, color, transparent: true, opacity: 0.9,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 4;
+    this.scene.add(mesh);
+    this.fissures.push({ mesh, geo, mat, age: 0, life });
+  }
+
+  arcaneMotes(point, color = 0x9fe8ff, count = 8) {
+    for (let i = 0; i < count; i++) {
+      const p = new THREE.Vector3(
+        point.x + rand(-2.2, 2.2),
+        point.y + rand(-0.3, 1.6),
+        point.z + rand(-2.2, 2.2)
+      );
+      this.particles.spawn(p, color, {
+        vel: new THREE.Vector3(rand(-0.4, 0.4), rand(0.15, 0.8), rand(-0.4, 0.4)),
+        size: rand(0.1, 0.3),
+        life: rand(1.4, 3.0),
+        alpha: rand(0.3, 0.7),
+        gravity: -0.08,
+        drag: 0.8,
+      });
+    }
   }
 
   skillLine(origin, dir, length = 200, color = 0x9fe8ff) {
@@ -550,6 +646,17 @@ export class Effects {
     this.shockwaves.update(dt);
     this.flashes.update(dt);
     this.debris.update(dt);
+    for (let i = this.fissures.length - 1; i >= 0; i--) {
+      const f = this.fissures[i];
+      f.age += dt;
+      const t = clamp(f.age / f.life, 0, 1);
+      f.mat.opacity = Math.pow(1 - t, 1.45) * 0.9 * (0.82 + 0.18 * Math.sin(f.age * 34));
+      if (t >= 1) {
+        this.scene.remove(f.mesh);
+        f.geo.dispose(); f.mat.dispose();
+        this.fissures.splice(i, 1);
+      }
+    }
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const b = this.beams[i];
       b.age += dt;
@@ -575,6 +682,11 @@ export class Effects {
     this.shockwaves.clear();
     this.flashes.clear();
     this.debris.clear();
+    for (const f of this.fissures) {
+      this.scene.remove(f.mesh);
+      f.geo.dispose(); f.mat.dispose();
+    }
+    this.fissures.length = 0;
     for (const b of this.beams) {
       this.scene.remove(b.line);
       b.line.geometry.dispose(); b.lineMat.dispose();

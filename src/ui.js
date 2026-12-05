@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PX_TO_METERS, MIN_REACH, MAX_REACH } from './gesture.js';
+import { qualityRank } from './quality.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -97,6 +98,7 @@ export class UI {
   }
 
   setCombo(n, bump) {
+    this.combo = n;
     const el = this.$('combo');
     this.$('stat-combo').textContent = `×${Math.max(1, n)}`;
     if (n >= 2) {
@@ -307,9 +309,9 @@ export class UI {
 
     if (fx.kind === 'spatial') {
       const a = (1 - t) * 1.0;
-      line(0, 0, a, 9.0);
-      line(0, -16, a * 0.55, 2.8);
-      line(0, 16, a * 0.55, 2.8);
+      line(0, 0, a, 3.4);
+      line(0, -10, a * 0.16, 1.1);
+      line(0, 10, a * 0.16, 1.1);
     } else if (fx.kind === 'rift') {
       const a = (1 - t) * 0.95;
       line(-0.34, -22, a * 0.9, 6.5);
@@ -379,49 +381,101 @@ export class UI {
     const start = pts[startIndex];
     const end = pts[n - 1];
 
+    let pathLen = 0;
+    for (let i = Math.max(1, startIndex); i < n; i++) {
+      pathLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    const disp = Math.hypot(end.x - start.x, end.y - start.y);
+    const straight = pathLen > 1 ? clamp(disp / pathLen, 0, 1) : 1;
+    let recentLen = 0;
+    for (let i = n - 1; i > Math.max(0, n - 30); i--) {
+      recentLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    const speed = recentLen / 110;
+    let pauseMs = 0;
+    if (this.trailActive && Number.isFinite(end.t)) pauseMs = Math.max(0, performance.now() - end.t);
+    const q = qualityRank();
+    const comboLevel = Math.max(1, this.combo || 0);
+    const comboGain = Math.min(1.65, 1 + (comboLevel - 1) * 0.055);
+    const bright = (0.42 + straight * 0.58) * comboGain;
+    const core = clamp(3.4 / (1 + speed * 0.62) + Math.min(2.4, pauseMs / 95), 1.1, 7.2);
+    const now = performance.now();
+
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha;
-
-    const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-    grad.addColorStop(0, 'rgba(94, 226, 255, 0.12)');
-    grad.addColorStop(0.45, 'rgba(120, 240, 255, 0.85)');
-    grad.addColorStop(0.8, 'rgba(220, 130, 255, 0.95)');
-    grad.addColorStop(1, 'rgba(255, 255, 255, 1)');
-
-    // The preview follows the actual drawn stroke, not a straightened version.
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    for (let i = Math.max(1, startIndex); i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+    grad.addColorStop(0, 'rgba(94, 226, 255, 0.08)');
+    grad.addColorStop(0.45, `rgba(120, 240, 255, ${0.42 + bright * 0.35})`);
+    grad.addColorStop(0.8, `rgba(220, 150, 255, ${0.5 + bright * 0.3})`);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 1)');
+
+    const strokePath = () => {
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      for (let i = Math.max(1, startIndex); i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    };
+
+    if (q === 2) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.1 * bright;
+      ctx.strokeStyle = 'rgba(180, 100, 255, 0.8)';
+      ctx.lineWidth = core * 1.8;
+      ctx.translate(Math.sin(now * 0.021) * 1.8, Math.cos(now * 0.017) * 1.2);
+      strokePath();
+      ctx.restore();
+    }
+
     ctx.strokeStyle = grad;
     ctx.shadowColor = 'rgba(130, 235, 255, 0.9)';
-    ctx.shadowBlur = 10;
-    ctx.globalAlpha = alpha * 0.2;
-    ctx.lineWidth = 5;
-    ctx.stroke();
+    ctx.globalAlpha = alpha * 0.16 * bright;
+    ctx.shadowBlur = 10 + Math.min(18, pauseMs / 20);
+    ctx.lineWidth = core * (q === 0 ? 2.2 : 4.2);
+    strokePath();
 
-    ctx.globalAlpha = alpha * 0.7;
-    ctx.shadowBlur = 6;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
+    ctx.globalAlpha = alpha * 0.62 * bright;
+    ctx.shadowBlur = 6 + Math.min(12, pauseMs / 30);
+    ctx.lineWidth = core * 1.9;
+    strokePath();
 
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * Math.min(1, 0.78 + bright * 0.22);
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
+    ctx.strokeStyle = comboLevel >= 3 ? 'rgba(255, 246, 220, 0.92)' : 'rgba(235,255,255,0.82)';
+    ctx.lineWidth = Math.max(0.8, core * 0.55);
+    strokePath();
 
-    // tip flare
-    const tip = ctx.createRadialGradient(end.x, end.y, 0, end.x, end.y, 26);
+    const star = (x, y, size, a) => {
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = 'rgba(230,255,255,0.95)';
+      ctx.shadowColor = 'rgba(130,240,255,0.95)';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x - size, y); ctx.lineTo(x + size, y);
+      ctx.moveTo(x, y - size); ctx.lineTo(x, y + size);
+      ctx.moveTo(x - size * 0.45, y - size * 0.45); ctx.lineTo(x + size * 0.45, y + size * 0.45);
+      ctx.moveTo(x - size * 0.45, y + size * 0.45); ctx.lineTo(x + size * 0.45, y - size * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (q > 0) {
+      star(start.x, start.y, 5 + core * 1.2, alpha * 0.72 * bright);
+      star(end.x, end.y, 8 + core * 1.8, alpha * 0.9 * bright);
+    }
+
+    const tip = ctx.createRadialGradient(end.x, end.y, 0, end.x, end.y, 18 + core * 4);
     tip.addColorStop(0, 'rgba(255,255,255,1)');
     tip.addColorStop(0.25, 'rgba(150,245,255,0.85)');
     tip.addColorStop(1, 'rgba(120,80,255,0)');
     ctx.fillStyle = tip;
+    ctx.globalAlpha = alpha * 0.75 * bright;
     ctx.beginPath();
-    ctx.arc(end.x, end.y, 26, 0, Math.PI * 2);
+    ctx.arc(end.x, end.y, 18 + core * 4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();

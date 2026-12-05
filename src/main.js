@@ -17,10 +17,20 @@ const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
 const DEMO = params.get('demo');
 const QUALITY = params.get('quality');
-const HIGH_QUALITY = QUALITY === 'high';
-const LOW_QUALITY = QUALITY === 'low';
-const ANTIALIAS = params.get('aa') !== '0';
 const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+const QUALITY_KEY = 'arcane-breaker-quality';
+const SHAKE_KEY = 'arcane-breaker-shake';
+let savedQuality = null;
+try { savedQuality = localStorage.getItem(QUALITY_KEY); } catch { /* ignore */ }
+const INITIAL_QUALITY = QUALITY === 'high' || QUALITY === 'low' || QUALITY === 'medium'
+  ? QUALITY
+  : savedQuality === 'high' || savedQuality === 'medium' || savedQuality === 'low'
+    ? savedQuality
+    : IS_TOUCH ? 'low' : 'medium';
+const HIGH_QUALITY = INITIAL_QUALITY === 'high';
+const LOW_QUALITY = INITIAL_QUALITY === 'low';
+window.__ARCANE_QUALITY = INITIAL_QUALITY;
+const ANTIALIAS = params.get('aa') !== '0';
 const RES_KEY = 'arcane-breaker-resolution';
 const readResolution = () => {
   try {
@@ -540,11 +550,45 @@ function applyResolution(value) {
   updateResButtons();
 }
 
+function updateQualityButtons() {
+  document.querySelectorAll('#quality-buttons button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.quality === window.__ARCANE_QUALITY);
+  });
+}
+
+function applyQuality(q) {
+  if (!['high', 'medium', 'low'].includes(q)) return;
+  window.__ARCANE_QUALITY = q;
+  document.body.dataset.quality = q;
+  try { localStorage.setItem(QUALITY_KEY, q); } catch { /* ignore */ }
+  updateQualityButtons();
+  ui.toast(`畫質：${q === 'high' ? '高' : q === 'medium' ? '中' : '低'}`, q === 'low' ? '只保留光刃與裂隙' : q === 'high' ? '完整粒子與畸變' : '關閉畸變，保留主要效果');
+}
+
+function applyShake(enabled) {
+  if (effects?.shake) effects.shake.enabled = enabled;
+  const btn = document.getElementById('shake-toggle');
+  if (btn) btn.textContent = enabled ? '開啟' : '關閉';
+  try { localStorage.setItem(SHAKE_KEY, enabled ? '1' : '0'); } catch { /* ignore */ }
+}
+
 function setupSettings() {
   document.querySelectorAll('#res-buttons button').forEach((b) => {
     b.addEventListener('click', () => applyResolution(b.dataset.res));
   });
   updateResButtons();
+
+  document.querySelectorAll('#quality-buttons button').forEach((b) => {
+    b.addEventListener('click', () => applyQuality(b.dataset.quality));
+  });
+  document.body.dataset.quality = window.__ARCANE_QUALITY;
+  updateQualityButtons();
+  let shakeOn = true;
+  try { shakeOn = localStorage.getItem(SHAKE_KEY) !== '0'; } catch { /* ignore */ }
+  applyShake(shakeOn);
+  document.getElementById('shake-toggle')?.addEventListener('click', () => {
+    applyShake(!(effects?.shake?.enabled));
+  });
 
   const toggle = document.getElementById('hand-toggle');
   const status = document.getElementById('hand-status');

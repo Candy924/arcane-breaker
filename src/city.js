@@ -386,6 +386,7 @@ export class City {
       buildings: new Set(),
       impact: point.clone(),
       centers: [],
+      firstCenters: [],
       material: 'concrete',
       peopleCuts: 0,
       carsCuts: 0,
@@ -451,6 +452,7 @@ export class City {
       if (firstCut) {
         f.building.everCut = true;
         result.firstCuts.add(f.building);
+        if (split.center) result.firstCenters.push(split.center);
       }
       result.fragments.push(split.a, split.b);
       const md = materialOf(f.building.material);

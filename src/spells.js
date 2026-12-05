@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HandModel } from './handmodel.js';
+import { qualityRank } from './quality.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -415,11 +416,12 @@ export class SpellSystem {
     this.specialCd = 1.8;
     this.hand.swing(g.direction, 1);
     this.haptic([0, 40, 20, 70, 20, 40]);
-    this.effects.shake.add(1.0);
+    this.effects.shake.add(kind === 'spatial' ? 0.36 : 1.0);
     this.audio?.boom?.();
     this.audio?.rumble?.();
     this.audio?.skillCast?.();
-    this.ui.flashScreen(0.24);
+    if (kind === 'spatial') this.audio?.spatial?.();
+    this.ui.flashScreen(kind === 'spatial' ? 0.13 : 0.24);
     const meta = kind === 'spatial'
       ? ['空間斬', '直線 420m · 全線腰斬']
       : kind === 'rift'
@@ -452,6 +454,12 @@ export class SpellSystem {
       const lineDir = new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z);
       if (lineDir.lengthSq() < 0.01) lineDir.set(aim.x, 0, aim.z);
       lineDir.normalize();
+      const q = qualityRank();
+      const comboLevel = Math.max(1, this.combo);
+      const color = new THREE.Color(0x9fe8ff).lerp(
+        new THREE.Color(0xffffff),
+        Math.min(0.5, (comboLevel - 1) * 0.055)
+      );
       const beam = this.city.cutWithPlane({
         normal: new THREE.Vector3(0, 1, 0),
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
@@ -465,13 +473,34 @@ export class SpellSystem {
         corridor: { origin: origin.clone(), dir: lineDir, width: 26, length: 420 },
       });
       total += beam.cuts;
-      for (const c of beam.centers || []) {
-        this.spawnCutFlash(c, aim, 0x9fe8ff, 6);
-        this.effects.shards(c, 0x9fe8ff, 4, 1);
-        this.effects.sparks(c, 0x9fe8ff, 7, 9);
+      const step = q === 0 ? 2 : 1;
+      const fracture = this.city.stats().percent || 0;
+      const extraShards = Math.min(6, Math.round(fracture * 20));
+      for (let i = 0; i < (beam.centers || []).length; i++) {
+        const c = beam.centers[i];
+        this.spawnCutFlash(c, aim, color.getHex(), 5);
+        if (i % step === 0) {
+          this.effects.spatialFissure(c, lineDir, new THREE.Vector3(0, 1, 0), 8 + Math.min(6, i), color.getHex(), 2.4);
+        }
+        if (q > 0) {
+          this.effects.sparks(c, color.getHex(), q === 2 ? 7 : 4, 8);
+          this.effects.arcaneMotes(c, color.getHex(), q === 2 ? 5 : 2);
+        }
       }
-      this.effects.skillLine(origin, lineDir, 420, 0x9fe8ff);
-      this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.2, 1.0, false);
+      if (q > 0) {
+        for (const c of beam.firstCenters || []) {
+          this.effects.shards(c, color.getHex(), (q === 2 ? 4 : 2) + extraShards, 0.8);
+        }
+      }
+      this.effects.skillLine(origin, lineDir, 420, color.getHex());
+      if (q > 0) {
+        this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), color.getHex(), 1.2, 1.0, false);
+        const a = origin.clone().addScaledVector(lineDir, 18); a.y = 2;
+        const b = origin.clone().addScaledVector(lineDir, 420); b.y = 2;
+        this.effects.shockwave(a, new THREE.Vector3(0, 1, 0), color.getHex(), q === 2 ? 3.4 : 2.4, 0.38, 0.12);
+        this.effects.shockwave(b, new THREE.Vector3(0, 1, 0), color.getHex(), q === 2 ? 4.6 : 3.2, 0.45, 0.1);
+      }
+      this.effects.shake.trauma = Math.min(this.effects.shake.trauma, 0.38);
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
         const p = anchor.clone().addScaledVector(right, off);
