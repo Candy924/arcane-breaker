@@ -278,7 +278,7 @@ function handleCast(points, screenPoint = null) {
   }
   const special = detectSpecial(gesture);
   if (special) {
-    const target = screenPoint || gestureCenter(points);
+    const target = screenPoint || (special === 'spatial' ? points?.[0] : gestureCenter(points));
     const result = spells.castSpecial(special, gesture, target);
     if (!result) ui.toast('技能冷卻中', '等魔力回穩再發動');
     ui.setTrail(points, false);
@@ -301,8 +301,8 @@ function gestureCenter(points) {
 function detectSpecial(g) {
   const kills = city?.stats().totalBuildingsCut || 0;
   if (g.spiral && kills >= 1000) return 'finale';
-  if (g.closed && kills >= 10) return 'spatial';
   if (g.zigzag && kills >= 100) return 'rift';
+  if (kills >= 10 && !g.closed && g.straightness > 0.9 && g.length > 480) return 'spatial';
   return null;
 }
 

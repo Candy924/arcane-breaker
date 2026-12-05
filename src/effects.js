@@ -452,6 +452,7 @@ export class Effects {
     this.lightLife = 0;
     this.lightMax = 0.35;
     this.lightIntensity = 0;
+    this.beams = [];
 
     this.tmp = new THREE.Vector3();
   }
@@ -480,17 +481,49 @@ export class Effects {
     }
   }
 
-  skillBurst(pos, color = 0x9fe8ff, power = 1, scale = 1) {
+  skillBurst(pos, color = 0x9fe8ff, power = 1, scale = 1, rings = true) {
     const up = new THREE.Vector3(0, 1, 0);
-    this.shockwave(pos, up, color, 5.0 * scale, 0.42, 0.16);
-    this.shockwave(pos, up, color, 8.5 * scale, 0.62, 0.09);
-    this.shockwave(pos, up, color, 12.0 * scale, 0.85, 0.045);
+    if (rings) {
+      this.shockwave(pos, up, color, 5.0 * scale, 0.42, 0.16);
+      this.shockwave(pos, up, color, 8.5 * scale, 0.62, 0.09);
+      this.shockwave(pos, up, color, 12.0 * scale, 0.85, 0.045);
+    }
     this.flash(pos, color, 2.8 + power * 2.4, 0.24);
     this.sparks(pos, color, Math.floor(18 + power * 30), 8 + power * 12);
     this.dust(pos, 0x9a8a78, Math.floor(8 + power * 12), 2.4 * scale, { scale: 1.15, alpha: 0.9 });
     this.shards(pos, color, Math.floor(14 + power * 26), power);
     this.flashLight(pos, color, 28 + power * 34, 0.3);
     this.shake.add(0.24 + power * 0.24);
+  }
+
+  skillLine(origin, dir, length = 200, color = 0x9fe8ff) {
+    const d = dir.clone(); d.y = 0;
+    if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
+    d.normalize();
+    const right = new THREE.Vector3(-d.z, 0, d.x);
+    const start = origin.clone().addScaledVector(d, 18);
+    const end = start.clone().addScaledVector(d, length);
+    start.y = 2.1; end.y = 2.1;
+    const half = 0.16;
+
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      start.x + right.x * half, start.y, start.z + right.z * half,
+      start.x - right.x * half, start.y, start.z - right.z * half,
+      end.x + right.x * half, end.y, end.z + right.z * half,
+      start.x - right.x * half, start.y, start.z - right.z * half,
+      end.x - right.x * half, end.y, end.z - right.z * half,
+      end.x + right.x * half, end.y, end.z + right.z * half,
+    ], 3));
+    const lineMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.92, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    });
+    const line = new THREE.Mesh(lineGeo, lineMat);
+    line.renderOrder = 5;
+    this.scene.add(line);
+
+    this.beams.push({ line, age: 0, life: 0.75, lineMat });
   }
 
   flashLight(pos, color = 0x9ffcff, intensity = 40, duration = 0.42) {
@@ -517,6 +550,17 @@ export class Effects {
     this.shockwaves.update(dt);
     this.flashes.update(dt);
     this.debris.update(dt);
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.age += dt;
+      const t = clamp(b.age / b.life, 0, 1);
+      b.lineMat.opacity = (1 - t) * 0.92;
+      if (t >= 1) {
+        this.scene.remove(b.line);
+        b.line.geometry.dispose(); b.lineMat.dispose();
+        this.beams.splice(i, 1);
+      }
+    }
     if (this.lightLife > 0) {
       this.lightLife -= dt;
       const t = clamp(this.lightLife / this.lightMax, 0, 1);
@@ -531,6 +575,11 @@ export class Effects {
     this.shockwaves.clear();
     this.flashes.clear();
     this.debris.clear();
+    for (const b of this.beams) {
+      this.scene.remove(b.line);
+      b.line.geometry.dispose(); b.lineMat.dispose();
+    }
+    this.beams.length = 0;
     this.shake.trauma = 0;
     this.light.intensity = 0;
   }

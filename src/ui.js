@@ -270,6 +270,61 @@ export class UI {
     ctx.restore();
   }
 
+  skillScreenFx(kind) {
+    this.skillFx = { kind, life: 0.62, max: 0.62 };
+  }
+
+  _drawSkillFx(dt) {
+    if (!this.skillFx) return;
+    const fx = this.skillFx;
+    fx.life -= dt;
+    if (fx.life <= 0) { this.skillFx = null; return; }
+    const t = 1 - fx.life / fx.max;
+    const ctx = this.ctx;
+    const w = this.width, h = this.height;
+    const cx = w / 2, cy = h / 2;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(170,245,255,0.95)';
+
+    const line = (angle, offset, alpha, width, len = Math.hypot(w, h) * 1.1) => {
+      ctx.save();
+      ctx.translate(cx, cy + offset);
+      ctx.rotate(angle);
+      ctx.globalAlpha = alpha;
+      ctx.shadowBlur = 26;
+      ctx.strokeStyle = 'rgba(180,250,255,0.85)';
+      ctx.lineWidth = width;
+      ctx.beginPath(); ctx.moveTo(-len / 2, 0); ctx.lineTo(len / 2, 0); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.strokeStyle = 'rgba(255,255,255,0.98)';
+      ctx.lineWidth = Math.max(0.8, width * 0.28);
+      ctx.beginPath(); ctx.moveTo(-len / 2, 0); ctx.lineTo(len / 2, 0); ctx.stroke();
+      ctx.restore();
+    };
+
+    if (fx.kind === 'spatial') {
+      const a = (1 - t) * 1.0;
+      line(0, 0, a, 9.0);
+      line(0, -16, a * 0.55, 2.8);
+      line(0, 16, a * 0.55, 2.8);
+    } else if (fx.kind === 'rift') {
+      const a = (1 - t) * 0.95;
+      line(-0.34, -22, a * 0.9, 6.5);
+      line(0, 0, a, 10.0);
+      line(0.34, 22, a * 0.9, 6.5);
+    } else {
+      const a = (1 - t) * 1.0;
+      line(-0.62, 0, a * 0.9, 7.0);
+      line(0.62, 0, a * 0.9, 7.0);
+      line(0, 0, a, 11.0);
+      line(Math.PI / 2, 0, a * 0.6, 4.0);
+    }
+    ctx.restore();
+  }
+
   setTrail(points, active) {
     this.trailPoints = points || [];
     this.trailActive = active;
@@ -284,7 +339,7 @@ export class UI {
 
   drawTrail(dt) {
     const ctx = this.ctx;
-    const needsOverlay = this.trailActive || this.trailFade > 0 || !!this.slashFx;
+    const needsOverlay = this.trailActive || this.trailFade > 0 || !!this.slashFx || !!this.skillFx;
     if (!needsOverlay) {
       if (this._overlayDirty) {
         ctx.clearRect(0, 0, this.width, this.height);
@@ -297,6 +352,7 @@ export class UI {
     this._overlayDirty = true;
     ctx.clearRect(0, 0, this.width, this.height);
     this._drawSlashFx(dt);
+    this._drawSkillFx(dt);
     if (this.trailActive && this.trailPoints.length > 1) {
       let len = 0;
       for (let i = 1; i < this.trailPoints.length; i++) {

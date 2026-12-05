@@ -350,7 +350,7 @@ export class City {
   cutWithPlane({
     normal, point, reach, camera, sharpness = 0.5, dir = null,
     center = null, radius = null, maxFragments = 99,
-    arrivalSpeed = 0, onArrive = null,
+    arrivalSpeed = 0, onArrive = null, corridor = null,
   }) {
     const n = normal.clone().normalize();
     const d = n.dot(point);
@@ -365,6 +365,14 @@ export class City {
       if (f.worldAABB.distanceToPoint(camera.position) > reach) continue;
       if (!this.frustum.intersectsBox(f.worldAABB)) continue;
       if (center && radius !== null && f.worldAABB.distanceToPoint(center) > radius) continue;
+      if (corridor) {
+        const c = f.worldAABB.getCenter(new THREE.Vector3());
+        const to = c.clone().sub(corridor.origin);
+        const along = to.dot(corridor.dir);
+        if (along < -2 || along > corridor.length) continue;
+        const perp = to.addScaledVector(corridor.dir, -along).length();
+        if (perp > corridor.width) continue;
+      }
       candidates.push({ f, distance: f.worldAABB.distanceToPoint(camera.position) });
     }
     candidates.sort((a, b) => a.distance - b.distance);

@@ -350,9 +350,9 @@ export class SpellSystem {
     this.audio?.boom?.();
     this.audio?.rumble?.();
     this.audio?.skillCast?.();
-    this.ui.flashScreen(0.17);
+    this.ui.flashScreen(0.24);
     const meta = kind === 'spatial'
-      ? ['空間斬', '半徑 42m · 水平腰斬']
+      ? ['空間斬', '直線 210m · 全線腰斬']
       : kind === 'rift'
         ? ['崩界斬', '三道平行裂縫 · 整排切開']
         : ['終焉 · 無相', '半徑 82m · 多向粉碎'];
@@ -371,13 +371,38 @@ export class SpellSystem {
         maxFragments: 99,
       });
       total += result.cuts;
-      for (const c of result.centers || []) this.spawnCutFlash(c, aim, 0x9fe8ff, 5);
+      for (const c of result.centers || []) {
+        this.spawnCutFlash(c, aim, 0x9fe8ff, 5);
+        this.effects.shards(c, 0x9fe8ff, 4, 0.8);
+        this.effects.sparks(c, 0x9fe8ff, 7, 9);
+      }
       return result;
     };
 
     if (kind === 'spatial') {
-      run(new THREE.Vector3(0, 1, 0), new THREE.Vector3(anchor.x, 2.0, anchor.z), 42);
-      this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.1, 1.0);
+      const lineDir = new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z);
+      if (lineDir.lengthSq() < 0.01) lineDir.set(aim.x, 0, aim.z);
+      lineDir.normalize();
+      const beam = this.city.cutWithPlane({
+        normal: new THREE.Vector3(0, 1, 0),
+        point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
+        reach: 250,
+        camera: this.camera,
+        sharpness: 1,
+        dir: aim,
+        center: anchor,
+        radius: 70,
+        maxFragments: 500,
+        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length: 210 },
+      });
+      total += beam.cuts;
+      for (const c of beam.centers || []) {
+        this.spawnCutFlash(c, aim, 0x9fe8ff, 6);
+        this.effects.shards(c, 0x9fe8ff, 6, 1);
+        this.effects.sparks(c, 0x9fe8ff, 10, 10);
+      }
+      this.effects.skillLine(origin, lineDir, 210, 0x9fe8ff);
+      this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.2, 1.0, false);
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
         const p = anchor.clone().addScaledVector(right, off);
@@ -404,9 +429,10 @@ export class SpellSystem {
     this.ui.showCast({
       spell: { name: meta[0], type: '特殊技能', en: 'SKILL' },
       tier: '極', peakSpeed: g.peakSpeed, sharpPercent: 100, sharpness: 1,
-      power: 1, reach: 100, directionLabel: '全向',
-    }, { blocks: total, reach: 100, cutLabel: meta[1], special: true });
+      power: 1, reach: 210, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
+    }, { blocks: total, reach: 210, cutLabel: meta[1], special: true });
     this.ui.skillRowPulse(kind);
+    this.ui.skillScreenFx(kind);
     if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');
     this.activeCast = {
       name: kind === 'spatial' ? '空間斬' : kind === 'rift' ? '崩界斬' : '終焉 · 無相',
