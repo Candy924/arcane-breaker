@@ -171,7 +171,10 @@ export class SpellSystem {
     this.haptic([0, 16, 8, 24]);
     this.effects.shake.add(0.18 + g.sharpness * 0.2);
 
-    const result = this.city.cutWithPlane({
+    const along = (g.curvePercent > 8 && g.straightness < 0.96)
+      ? this.cutAlongGesture(g, origin, aim, right, up)
+      : null;
+    const result = along || this.city.cutWithPlane({
       normal,
       point: anchor,
       reach: g.reach,
@@ -318,6 +321,70 @@ export class SpellSystem {
     });
   }
 
+  cutAlongGesture(g, origin, aim, right, up) {
+    const points = (g.points || []).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (points.length < 4) return null;
+    const stride = Math.max(2, Math.ceil(points.length / 10));
+    const seen = new Set();
+    const raycaster = new THREE.Raycaster();
+    let total = 0;
+    let flightTime = 0;
+    let immedPeople = 0;
+    let immedCars = 0;
+    let impact = null;
+    const centers = [];
+    for (let i = 1; i < points.length - 1; i += stride) {
+      const p = points[i];
+      const prev = points[Math.max(0, i - 1)];
+      const next = points[Math.min(points.length - 1, i + 1)];
+      let dx = next.x - prev.x;
+      let dy = next.y - prev.y;
+      const dl = Math.hypot(dx, dy) || 1;
+      dx /= dl; dy /= dl;
+      const ndc = new THREE.Vector2(
+        (p.x / window.innerWidth) * 2 - 1,
+        -(p.y / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, this.camera);
+      const dir = raycaster.ray.direction.clone().normalize();
+      const hit = this.city.raycastAABB(origin, dir, g.reach);
+      if (!hit || seen.has(hit.building.id)) continue;
+      seen.add(hit.building.id);
+      const localSwing = right.clone().multiplyScalar(dx)
+        .add(up.clone().multiplyScalar(-dy));
+      if (localSwing.lengthSq() < 0.02) continue;
+      localSwing.normalize();
+      const n = new THREE.Vector3().crossVectors(dir, localSwing);
+      if (n.lengthSq() < 1e-5) continue;
+      n.normalize();
+      const r = this.city.cutWithPlane({
+        normal: n,
+        point: hit.point,
+        reach: g.reach,
+        camera: this.camera,
+        sharpness: g.sharpness,
+        dir,
+        center: hit.point,
+        radius: 8,
+        maxFragments: 14,
+        arrivalSpeed: 72 + g.power * 70,
+        onArrive: (info) => this.onCutArrive(info, g, dir),
+      });
+      total += r.cuts;
+      flightTime = Math.max(flightTime, r.flightTime || 0);
+      immedPeople += r.peopleCuts || 0;
+      immedCars += r.carsCuts || 0;
+      if (r.impact && !impact) impact = r.impact.clone();
+      for (const c of r.centers || []) centers.push(c);
+    }
+    if (total <= 0) return null;
+    return {
+      cuts: total, pieces: 0, delayed: true, flightTime,
+      peopleCuts: immedPeople, carsCuts: immedCars,
+      centers, impact: impact || aim.clone(),
+    };
+  }
+
   castSpecial(kind, gesture, screenPoint = null) {
     if (!gesture || this.specialCd > 0) return null;
     const g = gesture;
@@ -352,7 +419,7 @@ export class SpellSystem {
     this.audio?.skillCast?.();
     this.ui.flashScreen(0.24);
     const meta = kind === 'spatial'
-      ? ['空間斬', '直線 210m · 全線腰斬']
+      ? ['空間斬', '直線 420m · 全線腰斬']
       : kind === 'rift'
         ? ['崩界斬', '三道平行裂縫 · 整排切開']
         : ['終焉 · 無相', '半徑 82m · 多向粉碎'];
@@ -386,14 +453,14 @@ export class SpellSystem {
       const beam = this.city.cutWithPlane({
         normal: new THREE.Vector3(0, 1, 0),
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
-        reach: 250,
+        reach: 450,
         camera: this.camera,
         sharpness: 1,
         dir: aim,
         center: anchor,
         radius: 70,
         maxFragments: 500,
-        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length: 210 },
+        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length: 420 },
       });
       total += beam.cuts;
       for (const c of beam.centers || []) {
@@ -401,7 +468,7 @@ export class SpellSystem {
         this.effects.shards(c, 0x9fe8ff, 6, 1);
         this.effects.sparks(c, 0x9fe8ff, 10, 10);
       }
-      this.effects.skillLine(origin, lineDir, 210, 0x9fe8ff);
+      this.effects.skillLine(origin, lineDir, 420, 0x9fe8ff);
       this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.2, 1.0, false);
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
@@ -429,8 +496,8 @@ export class SpellSystem {
     this.ui.showCast({
       spell: { name: meta[0], type: '特殊技能', en: 'SKILL' },
       tier: '極', peakSpeed: g.peakSpeed, sharpPercent: 100, sharpness: 1,
-      power: 1, reach: 210, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
-    }, { blocks: total, reach: 210, cutLabel: meta[1], special: true });
+      power: 1, reach: 420, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
+    }, { blocks: total, reach: 420, cutLabel: meta[1], special: true });
     this.ui.skillRowPulse(kind);
     this.ui.skillScreenFx(kind);
     if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');

@@ -86,7 +86,7 @@ export class World {
     this.buildClouds();
     this.buildMotes();
     this.mergeStaticScenery();
-    this.scene.fog = new THREE.FogExp2(0x39324d, 0.0042);
+    this.scene.fog = new THREE.FogExp2(0x39324d, 0.0028);
     this.applyTimeOfDay();
   }
 

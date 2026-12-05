@@ -22,9 +22,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 /** Screen-space gesture length -> world reach. 5 px = 1 m. */
-export const PX_TO_METERS = 0.2;
-export const MIN_REACH = 8;
-export const MAX_REACH = 400;
+export const PX_TO_METERS = 0.4;
+export const MIN_REACH = 16;
+export const MAX_REACH = 800;
 
 function angleWrap(a) {
   while (a > Math.PI) a -= TAU;
