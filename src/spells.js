@@ -40,6 +40,42 @@ function beamMaterial(colorA, colorB) {
   });
 }
 
+function pathMaterial(colorA, colorB) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColorA: { value: new THREE.Color(colorA) },
+      uColorB: { value: new THREE.Color(colorB) },
+      uOpacity: { value: 1 },
+      uProgress: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColorA;
+      uniform vec3 uColorB;
+      uniform float uOpacity;
+      uniform float uProgress;
+      varying vec2 vUv;
+      void main() {
+        if (vUv.y > uProgress) discard;
+        float edge = smoothstep(0.0, 0.24, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
+        float core = smoothstep(0.43, 0.5, vUv.x) * (1.0 - smoothstep(0.5, 0.57, vUv.x));
+        float tip = 1.0 - smoothstep(0.92, 1.0, vUv.y);
+        vec3 col = mix(uColorA, uColorB, vUv.y);
+        col = mix(col, vec3(1.0), core * 0.92);
+        gl_FragColor = vec4(col * 1.5, edge * tip * uOpacity);
+      }
+    `,
+  });
+}
+
 function slashTexture() {
   const size = 256;
   const c = document.createElement('canvas');
@@ -148,7 +184,6 @@ export class SpellSystem {
     });
 
     this.spawnQi({ origin, aim, anchor, gesture: g, result });
-    this.ui.slashFeedback(g.direction, g.sharpness, g.power);
 
     if (result.cuts > 0) {
       this.haptic([0, 18, 8, 34]);
@@ -173,55 +208,78 @@ export class SpellSystem {
   spawnQi({ origin, aim, anchor, gesture, result }) {
     const distance = Math.max(3, origin.distanceTo(anchor));
     const power = gesture.power;
-    const sharpness = gesture.sharpness;
     const color = gesture.spell.color;
     const accent = gesture.spell.accent;
+    const source = (gesture.points || [])
+      .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+      .filter((p, i, arr) => i === 0 || Math.hypot(p.x - arr[i - 1].x, p.y - arr[i - 1].y) > 1.5);
+    if (source.length < 3) return;
 
-    // three long energy ribbons from the caster to the cut point
     const flight = Math.max(0.12, result.flightTime || 0.2);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
-    const startDist = Math.min(7, distance * 0.16);
-    const beamLen = Math.max(2, distance - startDist);
-    for (let i = -1; i <= 1; i++) {
-      const mat = beamMaterial(color, accent);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-      mesh.position.copy(origin).addScaledVector(aim, startDist + beamLen * 0.5);
-      mesh.position.addScaledVector(right, i * (0.22 + power * 0.18));
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aim);
-      mesh.rotateY(rand(-0.03, 0.03));
-      const w = (0.055 + power * 0.085) * (i === 0 ? 1.3 : 0.85);
-      mesh.scale.set(w, beamLen, 1);
-      mesh.renderOrder = 3;
-      this.scene.add(mesh);
-      this.transients.push({
-        object: mesh, age: 0, life: flight + 0.16,
-        update: (obj, t) => {
-          obj.material.uniforms.uOpacity.value = (1 - t) * 0.62;
-          obj.scale.x = w + t * 0.08;
-        },
-        dispose: () => { mesh.geometry.dispose(); mat.dispose(); },
-      });
+    const step = Math.max(1, Math.ceil(source.length / 80));
+    const samples = [];
+    for (let i = 0; i < source.length; i += step) samples.push(source[i]);
+    if (samples[samples.length - 1] !== source[source.length - 1]) samples.push(source[source.length - 1]);
+    if (samples.length < 3) return;
+
+    const cameraRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+    const cameraUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+    const raycaster = new THREE.Raycaster();
+    const world = [];
+    for (const p of samples) {
+      const ndc = new THREE.Vector2(
+        (p.x / window.innerWidth) * 2 - 1,
+        -(p.y / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, this.camera);
+      world.push(origin.clone().addScaledVector(raycaster.ray.direction, distance));
     }
 
-    // A straight qi head races down the strike line; distant cuts happen later.
-    const headMat = beamMaterial(color, accent);
-    const head = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), headMat);
-    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aim);
-    head.scale.set(0.34, 2.6 + power * 1.8, 1);
-    head.position.copy(origin).addScaledVector(aim, startDist);
-    head.renderOrder = 3;
-    this.scene.add(head);
-    this.transients.push({
-      object: head, age: 0, life: flight,
-      update: (obj, t) => {
-        obj.position.copy(origin).addScaledVector(aim, startDist + (distance - startDist) * t);
-        obj.material.uniforms.uOpacity.value = Math.sin(Math.PI * t) * 0.95;
-      },
-      dispose: () => { head.geometry.dispose(); headMat.dispose(); },
-    });
+    const halfWidth = (0.021 + power * 0.021) * distance;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i < samples.length; i++) {
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samples.length - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      const nx = -ty, ny = tx;
+      const normal = cameraRight.clone().multiplyScalar(nx)
+        .addScaledVector(cameraUp, -ny)
+        .normalize();
+      const p = world[i];
+      const a = p.clone().addScaledVector(normal, halfWidth);
+      const b = p.clone().addScaledVector(normal, -halfWidth);
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      const v = i / (samples.length - 1);
+      uvs.push(0, v, 1, v);
+      if (i < samples.length - 1) {
+        const k = i * 2;
+        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
 
-    // Cut flashes are emitted by City at each building's arrival time, so
-    // near and far impacts do not all happen on the same frame.
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    const mat = pathMaterial(color, accent);
+    mat.uniforms.uProgress.value = 0;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 4;
+    this.scene.add(mesh);
+    this.transients.push({
+      object: mesh, age: 0, life: flight + 0.24,
+      update: (obj, t) => {
+        obj.material.uniforms.uProgress.value = Math.min(1, t * 1.8);
+        obj.material.uniforms.uOpacity.value = (1 - t) * 0.92;
+      },
+      dispose: () => { geo.dispose(); mat.dispose(); },
+    });
   }
 
   onCutArrive(info, gesture, aim) {

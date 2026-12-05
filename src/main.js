@@ -497,6 +497,8 @@ function summarizeGesture(g) {
     sharpness: +g.sharpness.toFixed(2), reach: g.reach,
     peakSpeed: Math.round(g.peakSpeed), curve: g.curvePercent,
     direction: g.directionLabel, reversals: g.reversals, closure: +g.closure.toFixed(2),
+    closed: g.closed, zigzag: g.zigzag, spiral: g.spiral,
+    maxTurn: +g.maxTurn.toFixed(2), sharpTurns: g.sharpTurns,
   };
 }
 

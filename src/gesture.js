@@ -131,6 +131,8 @@ export function analyzeGesture(rawPoints) {
   });
   let totalTurn = 0;
   let reversals = 0;
+  let maxTurn = 0;
+  let sharpTurns = 0;
   let prevTurn = 0;
   const dirs = [];
   for (let i = 1; i < smooth.length; i++) {
@@ -138,11 +140,14 @@ export function analyzeGesture(rawPoints) {
   }
   for (let i = 1; i < dirs.length; i++) {
     const turn = angleWrap(dirs[i] - dirs[i - 1]);
-    if (Math.abs(turn) > 0.14) totalTurn += Math.abs(turn);
-    if (Math.abs(turn) > 0.62 && Math.abs(prevTurn) > 0.62 && Math.sign(turn) !== Math.sign(prevTurn)) {
+    const at = Math.abs(turn);
+    if (at > maxTurn) maxTurn = at;
+    if (at > 0.95) sharpTurns++;
+    if (at > 0.14) totalTurn += at;
+    if (at > 0.62 && Math.abs(prevTurn) > 0.62 && Math.sign(turn) !== Math.sign(prevTurn)) {
       reversals++;
     }
-    if (Math.abs(turn) > 0.62) prevTurn = turn;
+    if (at > 0.62) prevTurn = turn;
   }
 
   const closure = displacement / Math.max(1, length);
@@ -188,10 +193,12 @@ export function analyzeGesture(rawPoints) {
     totalTurn,
     netTurn,
     reversals,
+    maxTurn,
+    sharpTurns,
     closure,
     displacement,
     closed: closure < 0.3 && totalTurn > 4.4 && length > 180,
-    zigzag: closure > 0.18 && closure < 0.82 && totalTurn > 2.15 && length > 170,
+    zigzag: maxTurn > 1.05 && sharpTurns >= 2 && closure > 0.16 && closure < 0.88 && length > 170,
     spiral: closure < 0.3 && totalTurn > 8.4 && length > 340,
     start: { x: first.x, y: first.y },
     end: { x: end.x, y: end.y },
