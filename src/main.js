@@ -152,7 +152,7 @@ async function boot() {
     castRaw: (points) => {
       const g = analyzeGesture(points);
       if (!g) return null;
-      spells.cast(g);
+      spells.cast(g, points?.[0] || null);
       return summarizeGesture(g);
     },
     analyze: (kind) => {
@@ -255,14 +255,15 @@ function pauseGame() {
   ui.setPaused(true);
 }
 
-function handleCast(points) {
+function handleCast(points, screenPoint = null) {
   const gesture = analyzeGesture(points);
   if (!gesture) {
     ui.clearTrail();
     ui.toast('筆勢太短', '在畫面中劃出更完整的軌跡');
     return;
   }
-  spells.cast(gesture);
+  const target = screenPoint || (points?.[0] ? { x: points[0].x, y: points[0].y } : null);
+  spells.cast(gesture, target);
   ui.setTrail(points, false);
   if (state.victory && victoryTimer <= 0) { /* handled in loop */ }
 }
@@ -496,7 +497,7 @@ function setupSettings() {
         audio.click();
         if (!AUTO && !player.isTouch) player.requestLock().catch(() => {});
       }
-      handleCast(points);
+      handleCast(points, { x: window.innerWidth / 2, y: window.innerHeight / 2 });
     },
   });
   toggle.addEventListener('click', () => {

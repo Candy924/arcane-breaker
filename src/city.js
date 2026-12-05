@@ -185,7 +185,7 @@ export class City {
       color: 0x000000, toneMapped: false,
     });
     const geo = new THREE.PlaneGeometry(1, 1);
-    const mesh = new THREE.InstancedMesh(geo, mat, 256);
+    const mesh = new THREE.InstancedMesh(geo, mat, 768);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const m = new THREE.Matrix4();
     this.buildings.forEach((b, i) => {

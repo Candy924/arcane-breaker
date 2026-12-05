@@ -1,6 +1,6 @@
 const CHUNK = 54;
 const RADIUS = 4;
-const MAX_BUILDINGS = 360;
+const MAX_BUILDINGS = 720;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 function hash(cx, cz, k) {
@@ -54,12 +54,12 @@ export class CityStreamer {
         const wx = cx * CHUNK + CHUNK * 0.5;
         const wz = cz * CHUNK + CHUNK * 0.5;
         if (Math.hypot(wx, wz) < 96) continue;
-        const count = 4 + (hash(cx, cz, 99) % 2);
+        const count = 8 + (hash(cx, cz, 99) % 5);
         for (let k = 0; k < count; k++) this.queue.push({ cx, cz, k });
       }
     }
 
-    let budget = force ? 40 : 4;
+    let budget = force ? 100 : 6;
     while (budget-- > 0 && this.queue.length && this.generated < MAX_BUILDINGS) {
       const q = this.queue.shift();
       this.spawn(q.cx, q.cz, q.k);
@@ -85,11 +85,11 @@ export class CityStreamer {
     const r = rngFor(cx, cz, k + 1);
     const tower = r() < 0.2;
     const style = Math.floor(r() * 5);
-    const school = this.generated > 0 && this.generated % 11 === 0;
-    const gx = k % 3;
-    const gz = Math.floor(k / 3) % 2;
-    const x = school ? cx * CHUNK + 27 : cx * CHUNK + 17 + gx * 10 + rand(-1, 1);
-    const z = school ? cz * CHUNK + 27 : cz * CHUNK + 19.5 + gz * 15 + rand(-1, 1);
+    const school = this.generated > 0 && this.generated % 37 === 0;
+    const gx = k % 4;
+    const gz = Math.floor(k / 4);
+    const x = school ? cx * CHUNK + 27 : cx * CHUNK + 13.5 + gx * 7.5 + rand(-0.8, 0.8);
+    const z = school ? cz * CHUNK + 27 : cz * CHUNK + 14 + gz * 10 + rand(-0.8, 0.8);
     if (Math.hypot(x, z) < 92) return;
     const def = {
       x, z,

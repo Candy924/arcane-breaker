@@ -86,15 +86,26 @@ export class SpellSystem {
     } catch { /* iOS ignores */ }
   }
 
-  cast(gesture) {
+  cast(gesture, screenPoint = null) {
     if (!gesture) return null;
     const g = gesture;
     const { forward, right, up } = this.player.getBasis();
     const origin = this.camera.position.clone();
-    const aim = forward.clone();
-    aim.applyAxisAngle(up, -g.direction.x * 0.045);
-    aim.applyAxisAngle(right, -g.direction.y * 0.035);
-    aim.normalize();
+    let aim;
+    if (screenPoint && Number.isFinite(screenPoint.x) && Number.isFinite(screenPoint.y)) {
+      const ndc = new THREE.Vector2(
+        (screenPoint.x / window.innerWidth) * 2 - 1,
+        -(screenPoint.y / window.innerHeight) * 2 + 1
+      );
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(ndc, this.camera);
+      aim = ray.ray.direction.clone().normalize();
+    } else {
+      aim = forward.clone();
+      aim.applyAxisAngle(up, -g.direction.x * 0.045);
+      aim.applyAxisAngle(right, -g.direction.y * 0.035);
+      aim.normalize();
+    }
 
     let swing = right.clone().multiplyScalar(g.direction.x)
       .add(up.clone().multiplyScalar(-g.direction.y));
@@ -114,6 +125,8 @@ export class SpellSystem {
     this.activeCast = {
       name: g.spell.name, power: g.power, sharpness: g.sharpness,
       reach: g.reach, cutLabel, color: g.spell.color, accent: g.spell.accent,
+      target: screenPoint ? { x: screenPoint.x, y: screenPoint.y } : null,
+      anchor: anchor.clone(),
     };
     this.ui.showCast(g, { blocks: 0, cutLabel, reach: g.reach });
     this.hand.swing(g.direction, g.power);

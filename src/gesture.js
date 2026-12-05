@@ -190,6 +190,8 @@ export function analyzeGesture(rawPoints) {
     reversals,
     closure,
     displacement,
+    start: { x: first.x, y: first.y },
+    end: { x: end.x, y: end.y },
     direction: { x: dirX / dm, y: dirY / dm },
     directionLabel: directionLabel(dirX, dirY),
     sampleCount: points.length,
