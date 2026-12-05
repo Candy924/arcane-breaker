@@ -296,7 +296,7 @@ export class SpellSystem {
 
   spawnCutFlash(point, aim, color, scale) {
     const mat = new THREE.MeshBasicMaterial({
-      map: this.slashTex, color, transparent: true, opacity: 0.86,
+      map: this.slashTex, color, transparent: true, opacity: 0.58,
       side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       depthWrite: false, toneMapped: false,
     });
@@ -304,15 +304,15 @@ export class SpellSystem {
     mesh.position.copy(point);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), aim.clone().normalize());
     mesh.rotateZ(rand(0, 6.28));
-    mesh.scale.setScalar(scale * 0.45);
+    mesh.scale.setScalar(scale * 0.2);
     mesh.renderOrder = 4;
     this.scene.add(mesh);
     this.transients.push({
-      object: mesh, age: 0, life: 0.28,
+      object: mesh, age: 0, life: 0.22,
       update: (obj, t) => {
-        const s = scale * (0.45 + t * 1.0);
+        const s = scale * (0.28 + t * 0.5);
         obj.scale.set(s, s, 1);
-        obj.material.opacity = (1 - t) * 0.72;
+        obj.material.opacity = (1 - t) * 0.52;
       },
       dispose: () => { mesh.geometry.dispose(); mat.dispose(); },
     });
@@ -346,11 +346,11 @@ export class SpellSystem {
     this.specialCd = 1.8;
     this.hand.swing(g.direction, 1);
     this.haptic([0, 40, 20, 70, 20, 40]);
-    this.effects.shake.add(0.95);
+    this.effects.shake.add(1.0);
     this.audio?.boom?.();
     this.audio?.rumble?.();
     this.audio?.skillCast?.();
-    this.ui.flashScreen(0.3);
+    this.ui.flashScreen(0.17);
     const meta = kind === 'spatial'
       ? ['空間斬', '半徑 42m · 水平腰斬']
       : kind === 'rift'
@@ -371,21 +371,19 @@ export class SpellSystem {
         maxFragments: 99,
       });
       total += result.cuts;
-      for (const c of result.centers || []) this.spawnCutFlash(c, aim, 0x9fe8ff, 10);
+      for (const c of result.centers || []) this.spawnCutFlash(c, aim, 0x9fe8ff, 5);
       return result;
     };
 
     if (kind === 'spatial') {
       run(new THREE.Vector3(0, 1, 0), new THREE.Vector3(anchor.x, 2.0, anchor.z), 42);
-      this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 22, 0.9, 0.8);
-      this.effects.flashLight(anchor, 0x9fe8ff, 90, 0.6);
+      this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), 0x9fe8ff, 1.1, 1.0);
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
         const p = anchor.clone().addScaledVector(right, off);
         run(normal.clone(), p, 48);
-        this.effects.shockwave(p, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 12, 0.6, 0.5);
+        this.effects.skillBurst(p, 0x9fe8ff, 0.55, 0.55);
       }
-      this.effects.flashLight(anchor, 0x9fe8ff, 75, 0.5);
     } else {
       const dirs = [
         new THREE.Vector3(0, 1, 0),
@@ -397,8 +395,8 @@ export class SpellSystem {
         const p = n.y > 0.9 ? new THREE.Vector3(anchor.x, 2.0, anchor.z) : anchor.clone();
         run(n, p, 82);
       }
-      this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0xd6f7ff, 36, 1.15, 1.1);
-      this.effects.flashLight(anchor, 0xd6f7ff, 140, 0.8);
+      this.effects.skillBurst(anchor, 0xd6f7ff, 1.8, 1.55);
+      this.effects.skillBurst(new THREE.Vector3(anchor.x, 4, anchor.z), 0x9fe8ff, 0.9, 0.9);
     }
 
     this.registerDamage(total, anchor);

@@ -445,6 +445,7 @@ export class Effects {
     this.particles = new ParticleCloud(scene, 4200);
     this.shockwaves = new ShockwaveSystem(scene);
     this.flashes = new FlashSystem(scene);
+    this.debris = new DebrisSystem(scene, 760);
     this.shake = new ScreenShake();
     this.light = new THREE.PointLight(0x9ffcff, 0, 46, 2);
     this.scene.add(this.light);
@@ -462,6 +463,36 @@ export class Effects {
   }
   flash(pos, color, scale, duration) { this.flashes.spawn(pos, color, scale, duration); }
 
+  shards(pos, color = 0xa9a49a, count = 12, power = 1) {
+    for (let i = 0; i < count; i++) {
+      const p = new THREE.Vector3(
+        pos.x + rand(-2.4, 2.4),
+        pos.y + rand(-1.2, 2.6),
+        pos.z + rand(-2.4, 2.4)
+      );
+      this.debris.spawn(p, color, {
+        size: rand(0.22, 0.75) * (0.8 + power * 0.5),
+        speed: rand(3, 8) * (0.7 + power * 0.5),
+        vy: rand(2, 6.5) * (0.6 + power * 0.7),
+        life: rand(1.1, 2.3),
+        spin: rand(3, 9),
+      });
+    }
+  }
+
+  skillBurst(pos, color = 0x9fe8ff, power = 1, scale = 1) {
+    const up = new THREE.Vector3(0, 1, 0);
+    this.shockwave(pos, up, color, 5.0 * scale, 0.42, 0.16);
+    this.shockwave(pos, up, color, 8.5 * scale, 0.62, 0.09);
+    this.shockwave(pos, up, color, 12.0 * scale, 0.85, 0.045);
+    this.flash(pos, color, 2.8 + power * 2.4, 0.24);
+    this.sparks(pos, color, Math.floor(18 + power * 30), 8 + power * 12);
+    this.dust(pos, 0x9a8a78, Math.floor(8 + power * 12), 2.4 * scale, { scale: 1.15, alpha: 0.9 });
+    this.shards(pos, color, Math.floor(14 + power * 26), power);
+    this.flashLight(pos, color, 28 + power * 34, 0.3);
+    this.shake.add(0.24 + power * 0.24);
+  }
+
   flashLight(pos, color = 0x9ffcff, intensity = 40, duration = 0.42) {
     this.light.position.copy(pos);
     this.light.color.set(color);
@@ -472,11 +503,12 @@ export class Effects {
   }
 
   impact(pos, color = 0x9ffcff, power = 1) {
-    this.flash(pos, color, 4 + power * 5, 0.3);
-    this.sparks(pos, color, Math.floor(14 + power * 26), 9 + power * 10);
-    this.dust(pos, 0x9a8a78, Math.floor(4 + power * 5), 1.4);
-    this.shockwave(pos, new THREE.Vector3(0, 1, 0), color, 5 + power * 7, 0.7);
-    this.flashLight(pos, color, 35 + power * 30, 0.35);
+    this.flash(pos, color, 2.2 + power * 3.0, 0.24);
+    this.sparks(pos, color, Math.floor(12 + power * 22), 8 + power * 9);
+    this.dust(pos, 0x9a8a78, Math.floor(4 + power * 6), 1.4);
+    this.shockwave(pos, new THREE.Vector3(0, 1, 0), color, 3.2 + power * 4.2, 0.5);
+    this.shards(pos, color, Math.floor(3 + power * 6), power);
+    this.flashLight(pos, color, 24 + power * 24, 0.3);
     this.shake.add(0.2 + power * 0.24);
   }
 
@@ -484,6 +516,7 @@ export class Effects {
     this.particles.update(dt);
     this.shockwaves.update(dt);
     this.flashes.update(dt);
+    this.debris.update(dt);
     if (this.lightLife > 0) {
       this.lightLife -= dt;
       const t = clamp(this.lightLife / this.lightMax, 0, 1);
@@ -497,6 +530,7 @@ export class Effects {
     this.particles.clear();
     this.shockwaves.clear();
     this.flashes.clear();
+    this.debris.clear();
     this.shake.trauma = 0;
     this.light.intensity = 0;
   }
