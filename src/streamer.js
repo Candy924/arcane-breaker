@@ -1,6 +1,7 @@
 const CHUNK = 54;
 const RADIUS = 4;
-const MAX_BUILDINGS = 220;
+const MAX_BUILDINGS = 360;
+const rand = (a, b) => a + Math.random() * (b - a);
 
 function hash(cx, cz, k) {
   let h = (cx * 374761393 + cz * 668265263 + k * 1442695040) | 0;
@@ -53,12 +54,12 @@ export class CityStreamer {
         const wx = cx * CHUNK + CHUNK * 0.5;
         const wz = cz * CHUNK + CHUNK * 0.5;
         if (Math.hypot(wx, wz) < 96) continue;
-        const count = 2 + (hash(cx, cz, 99) % 2);
+        const count = 4 + (hash(cx, cz, 99) % 2);
         for (let k = 0; k < count; k++) this.queue.push({ cx, cz, k });
       }
     }
 
-    let budget = force ? 24 : 2;
+    let budget = force ? 40 : 4;
     while (budget-- > 0 && this.queue.length && this.generated < MAX_BUILDINGS) {
       const q = this.queue.shift();
       this.spawn(q.cx, q.cz, q.k);
@@ -82,17 +83,19 @@ export class CityStreamer {
 
   spawn(cx, cz, k) {
     const r = rngFor(cx, cz, k + 1);
-    const x = cx * CHUNK + 12 + r() * (CHUNK - 24);
-    const z = cz * CHUNK + 12 + r() * (CHUNK - 24);
-    if (Math.hypot(x, z) < 92) return;
-    const tower = r() < 0.22;
+    const tower = r() < 0.2;
     const style = Math.floor(r() * 5);
     const school = this.generated > 0 && this.generated % 11 === 0;
+    const gx = k % 3;
+    const gz = Math.floor(k / 3) % 2;
+    const x = school ? cx * CHUNK + 27 : cx * CHUNK + 17 + gx * 10 + rand(-1, 1);
+    const z = school ? cz * CHUNK + 27 : cz * CHUNK + 19.5 + gz * 15 + rand(-1, 1);
+    if (Math.hypot(x, z) < 92) return;
     const def = {
       x, z,
-      vw: school ? 12 : 5.5 + Math.floor(r() * 4),
-      vd: school ? 10 : 5.5 + Math.floor(r() * 4),
-      vh: school ? 8 : tower ? 16 + Math.floor(r() * 14) : 7 + Math.floor(r() * 12),
+      vw: school ? 8 : 3 + Math.floor(r() * 2),
+      vd: school ? 6 : 3 + Math.floor(r() * 2),
+      vh: school ? 7 : tower ? 13 + Math.floor(r() * 15) : 6 + Math.floor(r() * 10),
       s: style,
       tower: tower && !school,
       material: ['concrete', 'stone', 'wood', 'glass', 'metal'][style % 5],

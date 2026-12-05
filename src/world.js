@@ -378,6 +378,7 @@ export class World {
       uniforms: {
         uFog: { value: new THREE.Color(0x39324d) },
         uFogDensity: { value: 0.0042 },
+        uDay: { value: 1 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vW;
@@ -390,6 +391,7 @@ export class World {
       fragmentShader: /* glsl */ `
         uniform vec3 uFog;
         uniform float uFogDensity;
+        uniform float uDay;
         varying vec3 vW;
         void main() {
           float dx = abs(mod(vW.x + 27.0, 54.0) - 27.0);
@@ -413,6 +415,7 @@ export class World {
           col = mix(col, vec3(0.95, 0.72, 0.22), line);
           float dist = length(vW - cameraPosition);
           float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col *= mix(0.28, 1.05, clamp(uDay, 0.0, 1.0));
           gl_FragColor = vec4(mix(col, uFog, clamp(fog, 0.0, 1.0)), 1.0);
         }
       `,
@@ -1087,6 +1090,7 @@ export class World {
     }
     if (this.roadGrid?.material?.uniforms) {
       this.roadGrid.material.uniforms.uFog.value.copy(c);
+      this.roadGrid.material.uniforms.uDay.value = day;
       if (this.scene.fog) this.roadGrid.material.uniforms.uFogDensity.value = this.scene.fog.density;
     }
     this.clockHour = (6 + p * 24) % 24;
@@ -1094,7 +1098,7 @@ export class World {
 
   update(dt, t) {
     this.time = t;
-    this.dayPhase = (this.dayPhase + dt / 120) % 1;
+    this.dayPhase = (this.dayPhase + dt / 600) % 1;
     this.applyTimeOfDay();
     if (this.runeRing) this.runeRing.rotation.y = t * 0.035;
     if (this.crystal) {

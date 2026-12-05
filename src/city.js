@@ -15,27 +15,68 @@ const EPS = 1e-4;
    Cut-surface texture
    ==================================================================== */
 const CUT_TEX = (() => {
-  const size = 128;
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#918c84';
+  ctx.fillStyle = '#8f8a80';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 1600; i++) {
-    const v = 90 + Math.floor(Math.random() * 70);
-    ctx.fillStyle = `rgba(${v},${v - 2},${v - 5},${Math.random() * 0.24})`;
-    ctx.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5);
-  }
-  for (let y = 3; y < size; y += 7) {
-    ctx.strokeStyle = 'rgba(45,42,38,0.08)';
+  // exposed aggregate
+  for (let i = 0; i < 5200; i++) {
+    const v = 70 + Math.floor(Math.random() * 100);
+    ctx.fillStyle = `rgba(${v},${v - 3},${v - 7},${0.12 + Math.random() * 0.4})`;
+    const r = Math.random() < 0.08 ? 4 : 1 + Math.random() * 2.2;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(size, y + (Math.random() - 0.5) * 2);
+    ctx.arc(Math.random() * size, Math.random() * size, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // formwork / floor slab bands
+  for (let y = 0; y < size; y += 64) {
+    ctx.fillStyle = 'rgba(34,30,26,0.2)';
+    ctx.fillRect(0, y, size, 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, y + 4, size, 2);
+  }
+  // cracks
+  ctx.strokeStyle = 'rgba(38,33,28,0.46)';
+  for (let i = 0; i < 14; i++) {
+    let x = Math.random() * size, y = Math.random() * size;
+    ctx.lineWidth = 1 + Math.random() * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const segs = 3 + Math.floor(Math.random() * 6);
+    for (let j = 0; j < segs; j++) {
+      x += (Math.random() - 0.5) * 70;
+      y += (Math.random() - 0.5) * 46;
+      ctx.lineTo(x, y);
+    }
     ctx.stroke();
+  }
+  // rusty rebar
+  ctx.strokeStyle = 'rgba(118,74,42,0.58)';
+  for (let i = 0; i < 9; i++) {
+    ctx.lineWidth = 2 + Math.random() * 2;
+    const x = Math.random() * size;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + (Math.random() - 0.5) * 30, size);
+    ctx.stroke();
+  }
+  // damp stains
+  for (let i = 0; i < 16; i++) {
+    const g = ctx.createRadialGradient(
+      Math.random() * size, Math.random() * size, 0,
+      Math.random() * size, Math.random() * size, 30 + Math.random() * 80
+    );
+    g.addColorStop(0, 'rgba(42,38,30,0.12)');
+    g.addColorStop(1, 'rgba(42,38,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
   return t;
 })();
 
@@ -546,11 +587,7 @@ export class City {
       m.needsUpdate = true;
     }
 
-    const capMat = new THREE.MeshBasicMaterial({
-      map: CUT_TEX,
-      color: opts.sharpness > 0.55 ? 0xd0cac1 : 0xaaa49b,
-      side: THREE.DoubleSide,
-    });
+    const capMat = null;
 
     const f = {
       id: this.nextFragmentId++,
@@ -640,11 +677,24 @@ export class City {
   rebuildCaps(f, sharpness) {
     if (!f.capMat) {
       const md = materialOf(f.building.material);
-      f.capMat = new THREE.MeshBasicMaterial({
+      const glass = f.building.material === 'glass';
+      const metal = f.building.material === 'metal';
+      const capColor = new THREE.Color(md.cap).lerp(new THREE.Color(0xffffff), 0.58);
+      f.capMat = new THREE.MeshStandardMaterial({
         map: CUT_TEX,
-        color: md.cap,
+        color: capColor,
+        roughness: glass ? 0.42 : 0.94,
+        metalness: metal ? 0.42 : 0.02,
+        bumpMap: CUT_TEX,
+        bumpScale: 0.055,
+        emissive: md.cap,
+        emissiveIntensity: 0.16,
         side: THREE.DoubleSide,
+        transparent: glass,
+        opacity: glass ? 0.78 : 1,
       });
+      f.capDark = new THREE.Color(md.cap).multiplyScalar(0.52);
+      f.capMetal = metal ? 0.38 : 0.02;
     }
     const capGeos = [];
     const edgeGeos = [];
@@ -655,7 +705,7 @@ export class City {
       const pts = poly.map((p) => p.clone().add(delta));
       capGeos.push(makePolygonGeometry(pts, plane.n));
       const edge = new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(pts.concat([pts[0]]), true), 40, 0.018, 3, true
+        new THREE.CatmullRomCurve3(pts.concat([pts[0]]), true), 28, 0.045, 4, true
       );
       if (edge.index) edgeGeos.push(edge.toNonIndexed());
       else edgeGeos.push(edge);
@@ -679,15 +729,14 @@ export class City {
     mesh.renderOrder = 1;
     f.content.add(mesh);
 
-    const edgeMat = new THREE.MeshBasicMaterial({
-      color: 0xe6ffff, transparent: true, opacity: 0.35 + sharpness * 0.55,
-      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false,
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: f.capDark, roughness: 0.96, metalness: f.capMetal,
     });
     const edgeMesh = new THREE.Mesh(edgeGeo, edgeMat);
-    edgeMesh.renderOrder = 3;
+    edgeMesh.castShadow = false;
+    edgeMesh.receiveShadow = true;
     f.content.add(edgeMesh);
     f.caps.push({ mesh, geo: capGeo, edge: edgeMesh, edgeGeo, edgeMat });
-    this.cutGlows.push({ mat: edgeMat, life: 1.56, max: 1.56 });
   }
 
   updateFragmentPlanes(f) {
