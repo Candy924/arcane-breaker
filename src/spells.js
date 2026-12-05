@@ -423,7 +423,7 @@ export class SpellSystem {
     if (kind === 'spatial') this.audio?.spatial?.();
     this.ui.flashScreen(kind === 'spatial' ? 0.13 : 0.24);
     const meta = kind === 'spatial'
-      ? ['空間斬', '直線 420m · 全線腰斬']
+      ? ['空間斬', '直線 620m · 全線腰斬']
       : kind === 'rift'
         ? ['崩界斬', '三道平行裂縫 · 整排切開']
         : ['終焉 · 無相', '半徑 82m · 多向粉碎'];
@@ -460,46 +460,55 @@ export class SpellSystem {
         new THREE.Color(0xffffff),
         Math.min(0.5, (comboLevel - 1) * 0.055)
       );
+      const speed = 1100;
+      const length = 620;
+      const up = new THREE.Vector3(0, 1, 0);
+      let arrivalIndex = 0;
       const beam = this.city.cutWithPlane({
-        normal: new THREE.Vector3(0, 1, 0),
+        normal: up,
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
-        reach: 450,
+        reach: 700,
         camera: this.camera,
         sharpness: 1,
         dir: aim,
         center: anchor,
         radius: 70,
-        maxFragments: 500,
-        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length: 420 },
+        maxFragments: 700,
+        arrivalSpeed: speed,
+        deferBurst: true,
+        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length },
+        onArrive: (info) => {
+          if (!info?.center) return;
+          const c = info.center;
+          const idx = arrivalIndex++;
+          this.spawnCutFlash(c, aim, color.getHex(), 5);
+          if (idx % (q === 0 ? 2 : 1) === 0) {
+            this.effects.spatialFissure(c, lineDir, up, 9 + Math.min(8, idx), color.getHex(), 2.4);
+          }
+          if (q > 0) {
+            this.effects.sparks(c, color.getHex(), q === 2 ? 6 : 3, 8);
+            this.effects.arcaneMotes(c, color.getHex(), q === 2 ? 4 : 2);
+          }
+          if (info.firstCut && q > 0) {
+            const extra = Math.min(6, Math.round((this.city.stats().percent || 0) * 20));
+            this.schedule(0.14, () => {
+              this.effects.shards(c, color.getHex(), (q === 2 ? 4 : 2) + extra, 0.8);
+            });
+          }
+          this.registerDamage(1, c);
+        },
       });
       total += beam.cuts;
-      const step = q === 0 ? 2 : 1;
-      const fracture = this.city.stats().percent || 0;
-      const extraShards = Math.min(6, Math.round(fracture * 20));
-      for (let i = 0; i < (beam.centers || []).length; i++) {
-        const c = beam.centers[i];
-        this.spawnCutFlash(c, aim, color.getHex(), 5);
-        if (i % step === 0) {
-          this.effects.spatialFissure(c, lineDir, new THREE.Vector3(0, 1, 0), 8 + Math.min(6, i), color.getHex(), 2.4);
-        }
+      this.effects.skillLine(origin, lineDir, length, color.getHex());
+      if (q > 0) this.effects.skillLineHead(origin, lineDir, length, color.getHex(), length / speed);
+      this.schedule(length / speed, () => {
         if (q > 0) {
-          this.effects.sparks(c, color.getHex(), q === 2 ? 7 : 4, 8);
-          this.effects.arcaneMotes(c, color.getHex(), q === 2 ? 5 : 2);
+          const a = origin.clone().addScaledVector(lineDir, 18); a.y = 2;
+          const b = origin.clone().addScaledVector(lineDir, length); b.y = 2;
+          this.effects.shockwave(a, up, color.getHex(), q === 2 ? 3.4 : 2.4, 0.38, 0.12);
+          this.effects.shockwave(b, up, color.getHex(), q === 2 ? 4.6 : 3.2, 0.45, 0.1);
         }
-      }
-      if (q > 0) {
-        for (const c of beam.firstCenters || []) {
-          this.effects.shards(c, color.getHex(), (q === 2 ? 4 : 2) + extraShards, 0.8);
-        }
-      }
-      this.effects.skillLine(origin, lineDir, 420, color.getHex());
-      if (q > 0) {
-        this.effects.skillBurst(new THREE.Vector3(anchor.x, 1.8, anchor.z), color.getHex(), 1.2, 1.0, false);
-        const a = origin.clone().addScaledVector(lineDir, 18); a.y = 2;
-        const b = origin.clone().addScaledVector(lineDir, 420); b.y = 2;
-        this.effects.shockwave(a, new THREE.Vector3(0, 1, 0), color.getHex(), q === 2 ? 3.4 : 2.4, 0.38, 0.12);
-        this.effects.shockwave(b, new THREE.Vector3(0, 1, 0), color.getHex(), q === 2 ? 4.6 : 3.2, 0.45, 0.1);
-      }
+      });
       this.effects.shake.trauma = Math.min(this.effects.shake.trauma, 0.38);
     } else if (kind === 'rift') {
       for (const off of [-10, 0, 10]) {
@@ -527,8 +536,8 @@ export class SpellSystem {
     this.ui.showCast({
       spell: { name: meta[0], type: '特殊技能', en: 'SKILL' },
       tier: '極', peakSpeed: g.peakSpeed, sharpPercent: 100, sharpness: 1,
-      power: 1, reach: 420, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
-    }, { blocks: total, reach: 420, cutLabel: meta[1], special: true });
+      power: 1, reach: 620, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
+    }, { blocks: total, reach: 620, cutLabel: meta[1], special: true });
     this.ui.skillRowPulse(kind);
     this.ui.skillScreenFx(kind);
     if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');

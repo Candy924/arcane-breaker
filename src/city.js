@@ -122,6 +122,7 @@ export class City {
     this.shatterQueue = new Set();
     this.disassemblyPieces = new Set();
     this.pendingCuts = [];
+    this.pendingBursts = [];
     this.rubble = new RubbleField(scene);
     this.crowd = new Crowd(scene, fx, audio, 14);
     this.traffic = new Traffic(scene, fx, audio, 30);
@@ -192,7 +193,7 @@ export class City {
       color: 0x000000, toneMapped: false,
     });
     const geo = new THREE.PlaneGeometry(1, 1);
-    const mesh = new THREE.InstancedMesh(geo, mat, 1100);
+    const mesh = new THREE.InstancedMesh(geo, mat, 1500);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
     const m = new THREE.Matrix4();
     this.buildings.forEach((b, i) => {
@@ -352,7 +353,7 @@ export class City {
   cutWithPlane({
     normal, point, reach, camera, sharpness = 0.5, dir = null,
     center = null, radius = null, maxFragments = 99,
-    arrivalSpeed = 0, onArrive = null, corridor = null,
+    arrivalSpeed = 0, onArrive = null, corridor = null, deferBurst = false,
   }) {
     const n = normal.clone().normalize();
     const d = n.dot(point);
@@ -409,6 +410,7 @@ export class City {
           sharpness,
           dir: (dir || new THREE.Vector3(0, 0, -1)).clone(),
           onArrive,
+          deferBurst,
         });
         result.cuts++;
         result.buildings.add(c.f.building);
@@ -958,13 +960,17 @@ export class City {
     f.building.cut = true;
     if (split.center && firstCut) {
       const edge = split.edgePoints || [];
-      const step = Math.max(1, Math.floor(edge.length / 4));
-      for (let i = 0; i < edge.length; i += step) {
-        this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
-        this.fx.sparks(edge[i], md.spark, 3, 4);
-      }
-      this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
-      this.fx.sparks(split.center, md.spark, 8, 6);
+      const burst = () => {
+        const step = Math.max(1, Math.floor(edge.length / 4));
+        for (let i = 0; i < edge.length; i += step) {
+          this.fx.dust(edge[i], md.dust, 6, 1.6, { scale: 1.7 * md.scale, alpha: 1.1 });
+          this.fx.sparks(edge[i], md.spark, 3, 4);
+        }
+        this.fx.dust(split.center, md.dust, 12, 3.2, { scale: 2.2, alpha: 1.15 });
+        this.fx.sparks(split.center, md.spark, 8, 6);
+      };
+      if (pc.deferBurst) this.pendingBursts.push({ at: this.time + 0.14, fn: burst });
+      else burst();
     }
     this.audio?.cut?.(pc.sharpness, 1, f.building.material);
     this.onCut(f.building);
@@ -987,6 +993,12 @@ export class City {
       if (this.time >= this.pendingCuts[i].at) {
         const pc = this.pendingCuts.splice(i, 1)[0];
         this.executePendingCut(pc);
+      }
+    }
+    for (let i = this.pendingBursts.length - 1; i >= 0; i--) {
+      if (this.time >= this.pendingBursts[i].at) {
+        const b = this.pendingBursts.splice(i, 1)[0];
+        b.fn();
       }
     }
     let hasDynamic = false;
@@ -1072,6 +1084,7 @@ export class City {
     this.shatterQueue.clear();
     this.disassemblyPieces.clear();
     this.pendingCuts = [];
+    this.pendingBursts = [];
     this.rubble.clear();
     this.crowd.reset();
     this.traffic.reset();

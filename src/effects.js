@@ -499,6 +499,8 @@ export class Effects {
     this.beams = [];
     this.fissures = [];
     this.fissureTex = fissureTexture();
+    this.heads = [];
+    this.headTex = glowTexture('rgba(245,255,255,1)', 'rgba(120,240,255,0.55)', 64);
 
     this.tmp = new THREE.Vector3();
   }
@@ -622,6 +624,23 @@ export class Effects {
     this.beams.push({ line, age: 0, life: 0.75, lineMat });
   }
 
+  skillLineHead(origin, dir, length = 420, color = 0x9fe8ff, duration = 0.5) {
+    const d = dir.clone(); d.y = 0;
+    if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
+    d.normalize();
+    const mat = new THREE.SpriteMaterial({
+      map: this.headTex, color, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.setScalar(4.2);
+    sp.position.copy(origin).addScaledVector(d, 18);
+    sp.position.y = 2.1;
+    sp.renderOrder = 6;
+    this.scene.add(sp);
+    this.heads.push({ sp, mat, dir: d, origin: origin.clone(), length, age: 0, life: duration });
+  }
+
   flashLight(pos, color = 0x9ffcff, intensity = 40, duration = 0.42) {
     this.light.position.copy(pos);
     this.light.color.set(color);
@@ -646,6 +665,20 @@ export class Effects {
     this.shockwaves.update(dt);
     this.flashes.update(dt);
     this.debris.update(dt);
+    for (let i = this.heads.length - 1; i >= 0; i--) {
+      const h = this.heads[i];
+      h.age += dt;
+      const t = clamp(h.age / h.life, 0, 1);
+      h.sp.position.copy(h.origin).addScaledVector(h.dir, 18 + h.length * t);
+      h.sp.position.y = 2.1;
+      h.mat.opacity = Math.sin(Math.PI * Math.min(1, t * 1.05)) * 0.95;
+      h.sp.scale.setScalar(3.4 + Math.sin(t * Math.PI) * 2.8);
+      if (t >= 1) {
+        this.scene.remove(h.sp);
+        h.mat.dispose();
+        this.heads.splice(i, 1);
+      }
+    }
     for (let i = this.fissures.length - 1; i >= 0; i--) {
       const f = this.fissures[i];
       f.age += dt;
@@ -682,6 +715,11 @@ export class Effects {
     this.shockwaves.clear();
     this.flashes.clear();
     this.debris.clear();
+    for (const h of this.heads) {
+      this.scene.remove(h.sp);
+      h.mat.dispose();
+    }
+    this.heads.length = 0;
     for (const f of this.fissures) {
       this.scene.remove(f.mesh);
       f.geo.dispose(); f.mat.dispose();

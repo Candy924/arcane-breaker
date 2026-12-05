@@ -1,6 +1,6 @@
 const CHUNK = 54;
-const RADIUS = 8;
-const MAX_BUILDINGS = 1000;
+const RADIUS = 12;
+const MAX_BUILDINGS = 1200;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 function hash(cx, cz, k) {
@@ -59,7 +59,7 @@ export class CityStreamer {
       }
     }
 
-    let budget = force ? 160 : 6;
+    let budget = force ? 200 : 6;
     while (budget-- > 0 && this.queue.length && this.generated < MAX_BUILDINGS) {
       const q = this.queue.shift();
       this.spawn(q.cx, q.cz, q.k);
@@ -69,13 +69,13 @@ export class CityStreamer {
       for (let i = this.streamedBuildings.length - 1; i >= 0; i--) {
         const b = this.streamedBuildings[i];
         const d = Math.hypot(b.cx - px, b.cz - pz);
-        if (d > 620) {
+        if (d > 780) {
           this.city.removeBuilding(b);
           this.seen.delete(b.streamChunk);
           this.streamedBuildings.splice(i, 1);
           this.generated = Math.max(0, this.generated - 1);
         } else if (!b.cut) {
-          b.root.visible = d < 430;
+          b.root.visible = d < 620;
         }
       }
     }
