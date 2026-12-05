@@ -108,6 +108,12 @@ export class City {
     this.nextFragmentId = 1;
     this.cutCount = 0;
     this.buildingsHit = new Set();
+    this.cutBuildingIds = new Set();
+    try {
+      this.totalBuildingCuts = Math.max(0, Number(localStorage.getItem('arcane-buildings-cut') || 0) || 0);
+    } catch {
+      this.totalBuildingCuts = 0;
+    }
     this.pendingCuts = [];
     this.frustum = new THREE.Frustum();
     this._projScreen = new THREE.Matrix4();
@@ -284,6 +290,13 @@ export class City {
     return f;
   }
 
+  recordBuildingCut(id) {
+    if (this.cutBuildingIds.has(id)) return;
+    this.cutBuildingIds.add(id);
+    this.totalBuildingCuts++;
+    try { localStorage.setItem('arcane-buildings-cut', String(this.totalBuildingCuts)); } catch { /* ignore */ }
+  }
+
   stats() {
     let dynamic = 0;
     for (const f of this.fragments) if (f.dynamic) dynamic++;
@@ -299,6 +312,7 @@ export class City {
       razed: this.cutCount,
       buildings: this.buildings.length,
       peopleCut: this.crowd?.peopleCut || 0,
+      totalBuildingsCut: this.totalBuildingCuts,
     };
   }
 
@@ -470,6 +484,7 @@ export class City {
       this.audio?.impact?.(0.28);
       for (const b of result.buildings) {
         this.buildingsHit.add(b.id);
+        this.recordBuildingCut(b.id);
         this.onCut(b);
       }
     }
@@ -915,6 +930,7 @@ export class City {
     if (!split) return;
     const md = materialOf(f.building.material);
     this.buildingsHit.add(f.building.id);
+    this.recordBuildingCut(f.building.id);
     f.building.cut = true;
     if (split.center) {
       const edge = split.edgePoints || [];

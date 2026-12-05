@@ -75,6 +75,7 @@ export class SpellSystem {
     this.comboTimer = 0;
     this.activeCast = null;
     this.castPieces = 0;
+    this.specialCd = 0;
     this.worldUp = new THREE.Vector3(0, 1, 0);
   }
 
@@ -258,6 +259,98 @@ export class SpellSystem {
     });
   }
 
+  castSpecial(kind, gesture, screenPoint = null) {
+    if (!gesture || this.specialCd > 0) return null;
+    const g = gesture;
+    const { forward, right, up } = this.player.getBasis();
+    const origin = this.camera.position.clone();
+    let aim = forward.clone();
+    if (screenPoint && Number.isFinite(screenPoint.x) && Number.isFinite(screenPoint.y)) {
+      const ndc = new THREE.Vector2(
+        (screenPoint.x / window.innerWidth) * 2 - 1,
+        -(screenPoint.y / window.innerHeight) * 2 + 1
+      );
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(ndc, this.camera);
+      aim = ray.ray.direction.clone().normalize();
+    }
+    const hit = this.city.raycastAABB(origin, aim, 130);
+    const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, 72);
+    const swing = right.clone().multiplyScalar(g.direction.x)
+      .add(up.clone().multiplyScalar(-g.direction.y));
+    if (swing.lengthSq() < 0.02) swing.copy(up);
+    swing.normalize();
+    const normal = new THREE.Vector3().crossVectors(aim, swing);
+    if (normal.lengthSq() < 1e-5) normal.copy(this.worldUp);
+    normal.normalize();
+
+    this.specialCd = 1.8;
+    this.hand.swing(g.direction, 1);
+    this.haptic([0, 40, 20, 70, 20, 40]);
+    this.effects.shake.add(0.7);
+    this.audio?.boom?.();
+    this.audio?.rumble?.();
+    this.ui.flashScreen(0.22);
+
+    let total = 0;
+    const run = (n, point, radius) => {
+      const result = this.city.cutWithPlane({
+        normal: n,
+        point,
+        reach: Math.max(130, radius * 2),
+        camera: this.camera,
+        sharpness: 1,
+        dir: aim,
+        center: anchor,
+        radius,
+        maxFragments: 99,
+      });
+      total += result.cuts;
+      for (const c of result.centers || []) this.spawnCutFlash(c, aim, 0x9fe8ff, 10);
+      return result;
+    };
+
+    if (kind === 'spatial') {
+      run(new THREE.Vector3(0, 1, 0), new THREE.Vector3(anchor.x, 2.0, anchor.z), 42);
+      this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 22, 0.9, 0.8);
+      this.effects.flashLight(anchor, 0x9fe8ff, 90, 0.6);
+      this.ui.toast('空間斬', '面前的一切被水平腰斬');
+    } else if (kind === 'rift') {
+      for (const off of [-10, 0, 10]) {
+        const p = anchor.clone().addScaledVector(right, off);
+        run(normal.clone(), p, 48);
+        this.effects.shockwave(p, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 12, 0.6, 0.5);
+      }
+      this.effects.flashLight(anchor, 0x9fe8ff, 75, 0.5);
+      this.ui.toast('崩界斬', '三道平行裂縫同時展開');
+    } else {
+      const dirs = [
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, 1),
+        normal.clone(),
+      ];
+      for (const n of dirs) {
+        const p = n.y > 0.9 ? new THREE.Vector3(anchor.x, 2.0, anchor.z) : anchor.clone();
+        run(n, p, 82);
+      }
+      this.effects.shockwave(anchor, new THREE.Vector3(0, 1, 0), 0xd6f7ff, 36, 1.15, 1.1);
+      this.effects.flashLight(anchor, 0xd6f7ff, 140, 0.8);
+      this.ui.toast('終焉 · 無相', '整個街區被多向切碎');
+    }
+
+    this.registerDamage(total, anchor);
+    if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');
+    this.activeCast = {
+      name: kind === 'spatial' ? '空間斬' : kind === 'rift' ? '崩界斬' : '終焉 · 無相',
+      power: 1, sharpness: 1, reach: 100,
+      cutLabel: '特殊技能', color: 0x9fe8ff, accent: 0xd6f7ff,
+      target: screenPoint ? { x: screenPoint.x, y: screenPoint.y } : null,
+      anchor: anchor.clone(),
+    };
+    return { kind, cuts: total, anchor };
+  }
+
   registerDamage(cutPieces, point) {
     if (cutPieces <= 0) return;
     this.castPieces = Math.max(this.castPieces, cutPieces);
@@ -273,6 +366,7 @@ export class SpellSystem {
   update(dt) {
     this.time += dt;
     this.hand.update(dt);
+    this.specialCd = Math.max(0, this.specialCd - dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {

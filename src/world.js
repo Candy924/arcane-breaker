@@ -81,7 +81,6 @@ export class World {
     this.buildTerrain();
     this.buildOuterGround();
     this.buildRoadGrid();
-    this.buildRoads();
     this.buildPlaza();
     this.buildProps();
     this.buildTrees();
@@ -421,6 +420,9 @@ export class World {
       `,
       toneMapped: false,
       depthWrite: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 0.06;

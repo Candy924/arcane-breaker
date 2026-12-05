@@ -141,6 +141,32 @@ body.playing #hud { opacity: 1; }
 }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 
+.skills {
+  position: absolute; top: 300px; left: 30px; width: 322px;
+  padding: 12px 16px 13px;
+  background: rgba(8, 14, 24, 0.92);
+  border: 1px solid rgba(121, 244, 255, 0.24);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+.skills-head {
+  display: flex; justify-content: space-between; align-items: center;
+  color: var(--muted); font-size: 9px; letter-spacing: 0.16em;
+  padding-bottom: 8px; margin-bottom: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.skills-head b { color: var(--gold); font-weight: 600; }
+.skills-head i { font-style: normal; }
+.skill-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 5px 0; font-size: 10px; letter-spacing: 0.06em;
+}
+.skill-row b { font-family: var(--serif); font-size: 11px; font-weight: 500; color: var(--text); }
+.skill-row span { color: var(--muted); font-size: 9px; }
+.skill-row.locked { opacity: 0.82; }
+.skill-row.unlocked { opacity: 1; }
+.skill-row.unlocked b { color: var(--cyan); text-shadow: 0 0 12px rgba(121, 244, 255, 0.4); }
+.skill-row.unlocked span { color: var(--muted); }
+
 .stats {
   position: absolute; top: 26px; right: 30px; width: 300px;
   padding: 17px 19px 15px;
@@ -643,6 +669,14 @@ body.touch .guide { display: none; }
 body.touch .controls { display: none; }
 body.touch #reticle { opacity: 0.55; }
 body.touch .objective { display: none; }
+body.touch .skills {
+  top: 64px; left: 14px; width: 224px; padding: 9px 12px;
+  transform: scale(0.88); transform-origin: top left;
+}
+body.touch .skills-head { font-size: 8px; padding-bottom: 5px; margin-bottom: 4px; }
+body.touch .skill-row { padding: 3px 0; }
+body.touch .skill-row b { font-size: 9px; }
+body.touch .skill-row span { font-size: 8px; }
 body.touch .stats { top: 14px; right: 14px; width: 224px; transform: scale(0.88); transform-origin: top right; }
 body.touch .stats-grid small { font-size: 8px; letter-spacing: 0.04em; }
 body.touch .hud-brand { top: 14px; left: 14px; transform: scale(0.88); transform-origin: top left; }

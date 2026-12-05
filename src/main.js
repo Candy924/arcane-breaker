@@ -11,6 +11,7 @@ import { analyzeGesture, syntheticGesture } from './gesture.js';
 import { CloudUpdate } from './update.js';
 import { CityStreamer } from './streamer.js';
 import { HandGestureCamera } from './handcam.js';
+import { SKILLS } from './skills.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -48,6 +49,8 @@ let resolutionLocked = false;
 let focusCrystal = null;
 let focusRing = null;
 let victoryTimer = 0;
+let skillLastKills = 0;
+let skillUiReady = false;
 
 boot();
 
@@ -93,6 +96,7 @@ async function boot() {
       ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
       effects.shake.add(0.24);
       ui.updateStats(city.stats());
+      updateSkillPanel();
     },
     onFragment: () => {},
   });
@@ -139,6 +143,7 @@ async function boot() {
   ui.updateStats(city.stats());
   ui.ready();
   setupSettings();
+  updateSkillPanel(true);
   cloudUpdate = new CloudUpdate(ui);
   cloudUpdate.start();
 
@@ -147,12 +152,21 @@ async function boot() {
     get state() { return { ...state, stats: city.stats() }; },
     scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui,
     stats: () => city.stats(),
+    skills: () => ({
+      kills: city.stats().totalBuildingsCut,
+      unlocked: SKILLS.filter((s) => city.stats().totalBuildingsCut >= s.need).map((s) => s.id),
+    }),
+    special: (kind) => spells.castSpecial(
+      kind,
+      analyzeGesture(syntheticGesture('straight', window.innerWidth, window.innerHeight)),
+      { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    ),
     lookAt: (x, y, z) => gameLookAt(x, y, z),
     cast: (kind = 'straight') => debugCast(kind),
     castRaw: (points) => {
       const g = analyzeGesture(points);
       if (!g) return null;
-      spells.cast(g, points?.[0] || null);
+      handleCast(points);
       return summarizeGesture(g);
     },
     analyze: (kind) => {
@@ -262,10 +276,57 @@ function handleCast(points, screenPoint = null) {
     ui.toast('筆勢太短', '在畫面中劃出更完整的軌跡');
     return;
   }
+  const special = detectSpecial(gesture);
+  if (special) {
+    const target = screenPoint || gestureCenter(points);
+    const result = spells.castSpecial(special, gesture, target);
+    if (!result) ui.toast('技能冷卻中', '等魔力回穩再發動');
+    ui.setTrail(points, false);
+    updateSkillPanel();
+    return;
+  }
   const target = screenPoint || (points?.[0] ? { x: points[0].x, y: points[0].y } : null);
   spells.cast(gesture, target);
   ui.setTrail(points, false);
   if (state.victory && victoryTimer <= 0) { /* handled in loop */ }
+}
+
+function gestureCenter(points) {
+  if (!points?.length) return null;
+  let x = 0, y = 0;
+  for (const p of points) { x += p.x; y += p.y; }
+  return { x: x / points.length, y: y / points.length };
+}
+
+function detectSpecial(g) {
+  const kills = city?.stats().totalBuildingsCut || 0;
+  if (g.spiral && kills >= 1000) return 'finale';
+  if (g.closed && kills >= 10) return 'spatial';
+  if (g.zigzag && kills >= 100) return 'rift';
+  return null;
+}
+
+function updateSkillPanel(initial = false) {
+  const kills = city?.stats().totalBuildingsCut || 0;
+  const counter = document.getElementById('skill-kills');
+  if (counter) counter.textContent = String(kills);
+  for (const skill of SKILLS) {
+    const row = document.querySelector(`.skill-row[data-skill="${skill.id}"]`);
+    if (!row) continue;
+    const unlocked = kills >= skill.need;
+    row.classList.toggle('unlocked', unlocked);
+    row.classList.toggle('locked', !unlocked);
+    const span = row.querySelector('span');
+    if (span) span.textContent = unlocked
+      ? `${skill.need} 棟 · ${skill.gesture}`
+      : `${kills}/${skill.need} 棟 · ${skill.gesture}`;
+    if (!initial && skillUiReady && unlocked && skillLastKills < skill.need) {
+      ui.toast(`解鎖：${skill.name}`, `${skill.gesture} · ${skill.desc}`);
+      effects.shake.add(0.12);
+    }
+  }
+  skillLastKills = kills;
+  skillUiReady = true;
 }
 
 function handleLockChange(locked) {
