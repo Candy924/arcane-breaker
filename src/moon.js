@@ -396,6 +396,11 @@ export class MoonGate {
     this.fireTime = 0;
     if (this.handBlade) this.handBlade.visible = false;
     if (this.handGlow) this.handGlow.visible = false;
+    if (this.finaleOverlay) {
+      this.finaleOverlay.classList.remove('hidden');
+      this.finaleOverlay.style.opacity = '0';
+    }
+    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(1.15)';
     const target = this.moonEarth.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const start = this.camera.position.clone().addScaledVector(dir, 80);
