@@ -123,6 +123,8 @@ export class City {
     this.disassemblyPieces = new Set();
     this.pendingCuts = [];
     this.pendingBursts = [];
+    this.burstBudget = Infinity;
+    this.proxyCuts = 0;
     this.rubble = new RubbleField(scene);
     this.crowd = new Crowd(scene, fx, audio, 14);
     this.traffic = new Traffic(scene, fx, audio, 30);
@@ -300,6 +302,23 @@ export class City {
     try { localStorage.setItem('arcane-buildings-cut', String(this.totalBuildingCuts)); } catch { /* ignore */ }
   }
 
+  beginCutBatch(budget = 8) {
+    this.burstBudget = budget;
+  }
+
+  takeBurst() {
+    if (this.burstBudget <= 0) return false;
+    this.burstBudget--;
+    return true;
+  }
+
+  registerExternalCuts(hits) {
+    if (!hits?.length) return;
+    this.proxyCuts += hits.length;
+    this.cutCount += hits.length;
+    for (const h of hits) this.recordBuildingCut(`proxy:${h.id}`);
+  }
+
   stats() {
     let dynamic = 0;
     for (const f of this.fragments) if (f.dynamic) dynamic++;
@@ -316,6 +335,7 @@ export class City {
       buildings: this.buildings.length,
       peopleCut: this.crowd?.peopleCut || 0,
       totalBuildingsCut: this.totalBuildingCuts,
+      proxyCuts: this.proxyCuts,
     };
   }
 
@@ -388,6 +408,8 @@ export class City {
       impact: point.clone(),
       centers: [],
       firstCenters: [],
+      firstCuts: new Set(),
+      visualBursts: 0,
       material: 'concrete',
       peopleCuts: 0,
       carsCuts: 0,
@@ -451,9 +473,12 @@ export class City {
       result.pieces++;
       result.buildings.add(f.building);
       const firstCut = !f.building.everCut;
+      let showBurst = false;
       if (firstCut) {
         f.building.everCut = true;
         result.firstCuts.add(f.building);
+        showBurst = this.takeBurst();
+        if (showBurst) result.visualBursts++;
         if (split.center) result.firstCenters.push(split.center);
       }
       result.fragments.push(split.a, split.b);
@@ -462,7 +487,7 @@ export class City {
       if (split.center) {
         result.centers.push(split.center);
         result.impact.lerp(split.center, 0.35);
-        if (firstCut) {
+        if (firstCut && showBurst) {
           const edge = split.edgePoints || [];
           const step = Math.max(1, Math.floor(edge.length / 4));
           for (let i = 0; i < edge.length; i += step) {
@@ -499,7 +524,7 @@ export class City {
     if (result.cuts > 0) {
       const md = materialOf(result.material);
       this.audio?.cut?.(sharpness, result.buildings.size, result.material);
-      if (result.firstCuts.size > 0) {
+      if (result.visualBursts > 0) {
         this.audio?.boom?.();
         this.audio?.rumble?.();
         this.fx.dust(result.impact, md.dust, 20, 4.6, { scale: 2.5 * md.scale, alpha: 1.2 });
@@ -956,9 +981,13 @@ export class City {
     this.buildingsHit.add(f.building.id);
     this.recordBuildingCut(f.building.id);
     const firstCut = !f.building.everCut;
-    if (firstCut) f.building.everCut = true;
+    let showBurst = false;
+    if (firstCut) {
+      f.building.everCut = true;
+      showBurst = this.takeBurst();
+    }
     f.building.cut = true;
-    if (split.center && firstCut) {
+    if (split.center && showBurst) {
       const edge = split.edgePoints || [];
       const burst = () => {
         const step = Math.max(1, Math.floor(edge.length / 4));
@@ -979,6 +1008,7 @@ export class City {
       edgePoints: split.edgePoints,
       building: f.building,
       firstCut,
+      burst: showBurst,
       material: md,
     });
   }

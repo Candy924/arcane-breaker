@@ -120,6 +120,7 @@ export class CityStreamer {
     this.timer = 0;
     this.occluders = [];
     this.occlusionTimer = 0;
+    this.destroyed = new Map();
     this.cfg = qualityConfig();
     this.frustum = new THREE.Frustum();
     this.proj = new THREE.Matrix4();
@@ -188,6 +189,93 @@ export class CityStreamer {
       if (!chunk.fullLoaded && !chunk.loading) { this.loadFullChunk(chunk); loaded++; }
     }
     return loaded;
+  }
+
+  raycastProxy(origin, dir, range = 200) {
+    let best = null;
+    for (const chunk of this.chunks.values()) {
+      if (chunk.fullLoaded) continue;
+      const dead = this.destroyed.get(chunk.key);
+      for (let i = 0; i < chunk.defs.length; i++) {
+        if (dead?.has(i)) continue;
+        const def = chunk.defs[i];
+        const w = def.vw * 1.3, h = def.vh * 1.3, dep = def.vd * 1.3;
+        const box = new THREE.Box3(
+          new THREE.Vector3(def.x - w / 2, 0, def.z - dep / 2),
+          new THREE.Vector3(def.x + w / 2, h, def.z + dep / 2)
+        );
+        const t = rayBox(origin, dir, box, range);
+        if (t !== null && (!best || t < best.t)) {
+          best = { t, point: origin.clone().addScaledVector(dir, t), def };
+        }
+      }
+    }
+    return best;
+  }
+
+  damageProxies({ normal, point, range = 620, radius = null, max = 500, camera }) {    const cam = camera || this.player?.camera;
+    if (cam) {
+      cam.updateMatrixWorld();
+      this.proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.proj);
+    }
+    const n = normal.clone().normalize();
+    const d = n.dot(point);
+    const cameraPos = cam?.position || point;
+    const hits = [];
+    for (const chunk of this.chunks.values()) {
+      if (chunk.fullLoaded) {
+        for (const ep of chunk.errorProxies) {
+          if (!ep.visible) continue;
+          const def = ep.userData.def;
+          if (!def) continue;
+          const w = def.vw * 1.3, h = def.vh * 1.3, dep = def.vd * 1.3;
+          const cx = def.x, cz = def.z, cy = h * 0.5;
+          if (radius !== null && Math.hypot(cx - point.x, cz - point.z) > radius + 3) continue;
+          const box = new THREE.Box3(
+            new THREE.Vector3(cx - w / 2, 0, cz - dep / 2),
+            new THREE.Vector3(cx + w / 2, h, cz + dep / 2)
+          );
+          if (box.distanceToPoint(cameraPos) > range) continue;
+          if (!this.frustum.intersectsBox(box)) continue;
+          const ext = Math.abs(n.x) * (w / 2) + Math.abs(n.y) * (h / 2) + Math.abs(n.z) * (dep / 2);
+          if (Math.abs(n.x * cx + n.y * cy + n.z * cz - d) > ext + 0.25) continue;
+          ep.visible = false;
+          hits.push({ x: cx, y: Math.max(2, h * 0.55), z: cz, id: `${chunk.key}:err:${cx}:${cz}` });
+          if (hits.length >= max) return hits;
+        }
+        continue;
+      }
+      const dead = this.destroyed.get(chunk.key) || new Set();
+      for (let i = 0; i < chunk.defs.length; i++) {
+        if (dead.has(i)) continue;
+        const def = chunk.defs[i];
+        const w = def.vw * 1.3, h = def.vh * 1.3, dep = def.vd * 1.3;
+        const cx = def.x, cz = def.z, cy = h * 0.5;
+        if (radius !== null && Math.hypot(cx - point.x, cz - point.z) > radius + 3) continue;
+        const box = new THREE.Box3(
+          new THREE.Vector3(cx - w / 2, 0, cz - dep / 2),
+          new THREE.Vector3(cx + w / 2, h, cz + dep / 2)
+        );
+        if (box.distanceToPoint(cameraPos) > range) continue;
+        if (!this.frustum.intersectsBox(box)) continue;
+        const ext = Math.abs(n.x) * (w / 2) + Math.abs(n.y) * (h / 2) + Math.abs(n.z) * (dep / 2);
+        if (Math.abs(n.x * cx + n.y * cy + n.z * cz - d) > ext + 0.25) continue;
+        dead.add(i);
+        this.destroyed.set(chunk.key, dead);
+        dummy.position.set(cx, 0, cz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(0.0001, 0.0001, 0.0001);
+        dummy.updateMatrix();
+        chunk.mid.setMatrixAt(i, dummy.matrix);
+        chunk.far.setMatrixAt(i, dummy.matrix);
+        chunk.mid.instanceMatrix.needsUpdate = true;
+        chunk.far.instanceMatrix.needsUpdate = true;
+        hits.push({ x: cx, y: Math.max(2, h * 0.55), z: cz, id: `${chunk.key}:${i}` });
+        if (hits.length >= max) return hits;
+      }
+    }
+    return hits;
   }
 
   upgradeScreen(origin, forward, range = 620, halfAngle = 1.22, pinMs = 3200) {
@@ -259,6 +347,7 @@ export class CityStreamer {
       dummy.position.set(def.x, h * 0.5, def.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(w, h, d);
+      if (this.destroyed.get(key)?.has(i)) dummy.scale.set(0.0001, 0.0001, 0.0001);
       dummy.updateMatrix();
       mid.setMatrixAt(i, dummy.matrix);
       far.setMatrixAt(i, dummy.matrix);
@@ -284,7 +373,10 @@ export class CityStreamer {
 
   loadFullChunk(chunk) {
     chunk.loading = true;
-    for (const def of chunk.defs) {
+    const dead = this.destroyed.get(chunk.key);
+    for (let i = 0; i < chunk.defs.length; i++) {
+      if (dead?.has(i)) continue;
+      const def = chunk.defs[i];
       const b = this.loadBuilding(def, chunk.key);
       if (b) chunk.buildings.push(b);
       else chunk.errorProxies.push(this.makeErrorProxy(def, chunk.key));
@@ -335,6 +427,7 @@ export class CityStreamer {
     mesh.position.set(def.x, h * 0.5, def.z);
     mesh.visible = false;
     mesh.userData.streamChunk = chunkKey;
+    mesh.userData.def = def;
     this.scene.add(mesh);
     return mesh;
   }

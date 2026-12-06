@@ -198,9 +198,14 @@ export class SpellSystem {
     const upDot = Math.abs(normal.dot(this.worldUp));
     const cutLabel = upDot > 0.66 ? '橫向切面' : upDot < 0.34 ? '縱向切面' : '斜向切面';
 
-    const hit = this.city.raycastAABB(origin, aim, g.reach);
+    let hit = this.city.raycastAABB(origin, aim, g.reach);
+    if (!hit) {
+      const proxyHit = this.streamer?.raycastProxy(origin, aim, g.reach);
+      if (proxyHit) hit = { point: proxyHit.point, building: null };
+    }
     const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, g.reach);
     this.streamer?.upgradeArea(anchor, 45, 2200);
+    this.city.beginCutBatch(10);
 
     this.castPieces = 0;
     this.activeCast = {
@@ -229,6 +234,8 @@ export class SpellSystem {
       arrivalSpeed: 72 + g.power * 70,
       onArrive: (info) => this.onCutArrive(info, g, aim),
     });
+
+    const proxyCount = this.damageProxyPlane(normal, anchor, g.reach, 70, 240, 5, g.spell.color, aim);
 
     this.spawnQi({ origin, aim, anchor, gesture: g, result });
 
@@ -332,7 +339,7 @@ export class SpellSystem {
 
   onCutArrive(info, gesture, aim) {
     if (!info?.center) return;
-    if (info.firstCut) {
+    if (info.firstCut && info.burst) {
       const color = gesture.spell.color;
       this.spawnCutFlash(info.center, aim.clone(), color, 5 + gesture.power * 5);
       this.effects.sparks(info.center, 0xe6ffff, 14 + Math.floor(gesture.power * 14), 11);
@@ -663,6 +670,10 @@ export class SpellSystem {
     for (const c of splitVertical.centers || []) {
       if (q > 0) this.effects.shards(c, 0x9a7cff, q === 2 ? 3 : 1, 1.0);
     }
+    totalCuts += this.damageProxyPlane(
+      new THREE.Vector3(0, 1, 0), anchor, 160, 48, 320, 8, 0x9fe8ff,
+      new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize()
+    );
     result.cuts = totalCuts;
     this.registerDamage(result.cuts, anchor);
     this._riftCuts = result.cuts;
@@ -710,6 +721,30 @@ export class SpellSystem {
     });
   }
 
+  damageProxyPlane(normal, point, range, radius, max, visualLimit, color, aim) {
+    if (!this.streamer) return 0;
+    const hits = this.streamer.damageProxies({
+      normal, point, range, radius, max, camera: this.camera,
+    });
+    if (!hits.length) return 0;
+    this.city.registerExternalCuts(hits);
+    const q = qualityRank();
+    const limit = q === 0 ? Math.min(4, visualLimit) : visualLimit;
+    for (let i = 0; i < hits.length && i < limit; i++) {
+      const h = hits[i];
+      const p = new THREE.Vector3(h.x, h.y, h.z);
+      this.spawnCutFlash(p, aim || this.worldUp, color, 4);
+      if (q > 0) {
+        this.effects.sparks(p, color, q === 2 ? 6 : 3, 7);
+        this.effects.shards(p, color, q === 2 ? 2 : 1, 0.7);
+      }
+    }
+    this.audio?.cut?.(1, 1, 'concrete');
+    this.registerDamage(hits.length, point);
+    this.ui.updateStats(this.city.stats());
+    return hits.length;
+  }
+
   castSpecial(kind, gesture, screenPoint = null) {
     if (!gesture || this.specialCd > 0) return null;
     const g = gesture;
@@ -725,8 +760,13 @@ export class SpellSystem {
       ray.setFromCamera(ndc, this.camera);
       aim = ray.ray.direction.clone().normalize();
     }
-    const hit = this.city.raycastAABB(origin, aim, 130);
+    let hit = this.city.raycastAABB(origin, aim, 130);
+    if (!hit) {
+      const proxyHit = this.streamer?.raycastProxy(origin, aim, 200);
+      if (proxyHit) hit = { point: proxyHit.point, building: null };
+    }
     const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, 72);
+    this.city.beginCutBatch(24);
     const swing = right.clone().multiplyScalar(g.direction.x)
       .add(up.clone().multiplyScalar(-g.direction.y));
     if (swing.lengthSq() < 0.02) swing.copy(up);
@@ -785,8 +825,9 @@ export class SpellSystem {
       const speed = 1100;
       const length = 620;
       const up = new THREE.Vector3(0, 1, 0);
-      this.streamer?.upgradeScreen(origin, forward, length, 1.22, 3600);
+      this.city.beginCutBatch(30);
       let arrivalIndex = 0;
+      let visualBudget = q === 2 ? 12 : q === 1 ? 8 : 4;
       const beam = this.city.cutWithPlane({
         normal: up,
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
@@ -801,15 +842,17 @@ export class SpellSystem {
           if (!info?.center) return;
           const c = info.center;
           const idx = arrivalIndex++;
-          this.spawnCutFlash(c, aim, color.getHex(), 5);
-          if (idx % (q === 0 ? 2 : 1) === 0) {
+          const show = visualBudget > 0;
+          if (show) visualBudget--;
+          if (show) this.spawnCutFlash(c, aim, color.getHex(), 5);
+          if (show && idx % (q === 0 ? 2 : 1) === 0) {
             this.effects.spatialFissure(c, lineDir, up, 9 + Math.min(8, idx), color.getHex(), 2.4);
           }
-          if (q > 0) {
+          if (show && q > 0) {
             this.effects.sparks(c, color.getHex(), q === 2 ? 6 : 3, 8);
             this.effects.arcaneMotes(c, color.getHex(), q === 2 ? 4 : 2);
           }
-          if (info.firstCut && q > 0) {
+          if (show && info.firstCut && q > 0) {
             const extra = Math.min(6, Math.round((this.city.stats().percent || 0) * 20));
             this.schedule(0.14, () => {
               this.effects.shards(c, color.getHex(), (q === 2 ? 4 : 2) + extra, 0.8);
@@ -821,6 +864,7 @@ export class SpellSystem {
       total += beam.cuts;
       this.schedule(length / speed + 0.04, () => {
         let extra = 0;
+        let extraVisual = q === 2 ? 10 : q === 1 ? 6 : 3;
         for (const y of [9, 18, 28]) {
           const breakUp = this.city.cutWithPlane({
             normal: up,
@@ -833,6 +877,8 @@ export class SpellSystem {
           });
           extra += breakUp.cuts;
           for (const c of breakUp.centers || []) {
+            if (extraVisual <= 0) break;
+            extraVisual--;
             this.spawnCutFlash(c, aim, color.getHex(), 4);
             if (q > 0) {
               this.effects.spatialFissure(c, lineDir, up, 7, color.getHex(), 1.8);
@@ -840,6 +886,10 @@ export class SpellSystem {
             }
           }
         }
+        const proxyCount = this.damageProxyPlane(
+          up, new THREE.Vector3(anchor.x, 2, anchor.z), 720, null, 900, 10, color.getHex(), aim
+        );
+        extra += proxyCount;
         if (extra > 0) {
           this.registerDamage(extra, anchor);
           const shown = total + extra;
@@ -862,6 +912,9 @@ export class SpellSystem {
         const p = n.y > 0.9 ? new THREE.Vector3(anchor.x, 2.0, anchor.z) : anchor.clone();
         run(n, p, 82);
       }
+      total += this.damageProxyPlane(
+        new THREE.Vector3(0, 1, 0), anchor, 220, 100, 520, 10, 0xd6f7ff, aim
+      );
       this.effects.skillBurst(anchor, 0xd6f7ff, 1.8, 1.55);
       this.effects.skillBurst(new THREE.Vector3(anchor.x, 4, anchor.z), 0x9fe8ff, 0.9, 0.9);
     }
