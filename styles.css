@@ -790,6 +790,27 @@ body.touch .intro-top { padding: 0 18px; }
   color: #d58f9f;
 }
 .warp-hud em.ready { color: #8fffd8; }
+.ultimate-charge {
+  position: absolute; left: 50%; bottom: 132px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  min-width: 330px; padding: 9px 13px;
+  border: 1px solid rgba(255,170,80,.45); border-radius: 9px;
+  background: rgba(20,8,14,.82); color: #ffd7a8;
+  font-size: 10px; letter-spacing: .12em;
+  box-shadow: 0 0 26px rgba(255,120,40,.2);
+}
+.ultimate-charge.hidden { display: none; }
+.ultimate-charge span { color: #ffcf8a; font-size: 10px; }
+.ultimate-track {
+  flex: 1; height: 6px; border-radius: 99px; overflow: hidden;
+  background: rgba(255,170,80,.15);
+}
+.ultimate-track i {
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, #ff7a28, #ffe8a3);
+  box-shadow: 0 0 12px rgba(255,170,80,.9);
+}
+.ultimate-charge b { color: #fff0cf; min-width: 34px; text-align: right; }
 body.dev-mode .mission-hud { border-color: rgba(255, 190, 110, .55); box-shadow: 0 0 24px rgba(255,150,80,.16); }
 body.dev-mode .mission-hud::before {
   content: 'DEV'; color: #ffcf8a; font-size: 8px; letter-spacing: .16em;

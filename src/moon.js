@@ -131,7 +131,10 @@ export class MoonGate {
     this.warpTimer = 0;
     this.moonMode = false;
     this.earthSplit = false;
-    this.splitTime = 0;
+    this.ultimatePhase = 'idle';
+    this.chargeTime = 0;
+    this.fireTime = 0;
+    this.impactTime = 0;
     this.crystalFound = false;
     this.lastWarn = 0;
     this.gates = [];
@@ -144,6 +147,10 @@ export class MoonGate {
     this.moonObjective = document.getElementById('moon-objective');
     this.moonTask = document.getElementById('moon-task');
     this.moonDistance = document.getElementById('moon-distance');
+    this.chargeHud = document.getElementById('ultimate-charge');
+    this.chargeLabel = document.getElementById('ultimate-label');
+    this.chargeBar = document.getElementById('ultimate-bar');
+    this.chargePct = document.getElementById('ultimate-pct');
   }
 
   buildGates() {
@@ -343,10 +350,83 @@ export class MoonGate {
     this.audio?.impact?.(0.2);
   }
 
-  splitEarth() {
+  startUltimate() {
+    if (!this.moonMode || this.ultimatePhase !== 'idle' || this.earthSplit) return false;
+    this.ultimatePhase = 'charge';
+    this.chargeTime = 0;
+    this.player.cancelDraw();
+    this.player.enabled = false;
+    this.player.yaw = 0;
+    this.player.pitch = 0.42;
+    this.player.snapCamera();
+
+    this.handBlade = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimateBlade), color: 0xe5d8ff, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+      fog: false, toneMapped: false,
+    }));
+    this.handBlade.position.set(0.38, -0.24, -0.9);
+    this.handBlade.scale.set(0.02, 0.02, 1);
+    this.camera.add(this.handBlade);
+    this.handGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimate), color: 0xffd8a0, transparent: true, opacity: 0.15,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+      fog: false, toneMapped: false,
+    }));
+    this.handGlow.position.set(0.36, -0.22, -1.0);
+    this.handGlow.scale.set(0.08, 0.04, 1);
+    this.camera.add(this.handGlow);
+
+    if (this.chargeHud) {
+      this.chargeHud.classList.remove('hidden');
+      if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 蓄力';
+      if (this.chargeBar) this.chargeBar.style.width = '0%';
+      if (this.chargePct) this.chargePct.textContent = '0%';
+    }
+    this.ui.toast('終焉 · 蓄力', '能量正從手中凝聚');
+    this.audio?.skillUnlock?.();
+    return true;
+  }
+
+  startFire() {
+    this.ultimatePhase = 'fire';
+    this.fireTime = 0;
+    if (this.handBlade) this.handBlade.visible = false;
+    if (this.handGlow) this.handGlow.visible = false;
+    const target = this.moonEarth.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    const start = this.camera.position.clone().addScaledVector(dir, 80);
+    this.fireStart = start;
+    this.fireTarget = target;
+    this.projectile = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimate), color: 0xffffff, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    this.projectile.position.copy(start);
+    this.projectile.scale.set(40, 13, 1);
+    this.scene.add(this.projectile);
+    this.projectileTrail = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimateBlade), color: 0xbba6ff, transparent: true, opacity: 0.7,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    this.projectileTrail.position.copy(start);
+    this.projectileTrail.scale.set(80, 80, 1);
+    this.scene.add(this.projectileTrail);
+    if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 發射';
+    this.ui.toast('終焉 · 發射', '能量刃正在飛向地球');
+    this.effects?.shake?.add?.(0.5);
+  }
+
+  beginImpact() {
     if (!this.moonMode || this.earthSplit) return false;
     this.earthSplit = true;
-    this.splitTime = 0;
+    this.ultimatePhase = 'impact';
+    this.impactTime = 0;
+    if (this.projectile) this.projectile.visible = false;
+    if (this.projectileTrail) this.projectileTrail.visible = false;
+    if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 命中';
+    if (this.chargeBar) this.chargeBar.style.width = '100%';
+    if (this.chargePct) this.chargePct.textContent = '100%';
     const map = this.moonEarth.material.map;
     const radius = this.moonEarth.geometry.parameters.radius;
     const group = new THREE.Group();
@@ -372,6 +452,20 @@ export class MoonGate {
     bottom.add(capBottom);
 
     group.add(top, bottom);
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(radius * 0.72, 64, 48),
+      new THREE.MeshBasicMaterial({ map: magmaMap, color: 0xffa15c, toneMapped: false, fog: false })
+    );
+    core.position.y = 0;
+    group.add(core);
+    this.earthCore = core;
+    const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimate), color: 0xff7a30, transparent: true, opacity: 0.6,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    coreGlow.scale.set(radius * 3.2, radius * 1.4, 1);
+    group.add(coreGlow);
+    this.coreGlow = coreGlow;
     this.splitGroup = group;
     this.splitTop = top;
     this.splitBottom = bottom;
@@ -443,45 +537,97 @@ export class MoonGate {
     return true;
   }
 
+  updateCharge(dt) {
+    this.chargeTime += dt;
+    const p = Math.min(1, this.chargeTime / 3.2);
+    if (this.handBlade) {
+      const s = 0.02 + p * 0.58;
+      this.handBlade.scale.set(s, s, 1);
+      this.handBlade.material.opacity = p * 0.95;
+      this.handBlade.material.rotation += dt * 1.15;
+    }
+    if (this.handGlow) {
+      const g = 0.08 + p * 1.15;
+      this.handGlow.scale.set(g, g * 0.45, 1);
+      this.handGlow.material.opacity = 0.15 + p * 0.5;
+    }
+    if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
+    if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
+    if (p >= 1) this.startFire();
+  }
+
+  updateFire(dt) {
+    this.fireTime += dt;
+    const p = Math.min(1, this.fireTime / 2.8);
+    const ease = p * p * (3 - 2 * p);
+    if (this.projectile) {
+      this.projectile.position.lerpVectors(this.fireStart, this.fireTarget, ease);
+      const s = 40 + ease * 620;
+      this.projectile.scale.set(s, s * 0.32, 1);
+      this.projectile.material.rotation += dt * 0.8;
+    }
+    if (this.projectileTrail) {
+      const q = Math.max(0, ease - 0.075);
+      this.projectileTrail.position.lerpVectors(this.fireStart, this.fireTarget, q);
+      const s = 80 + ease * 900;
+      this.projectileTrail.scale.set(s, s, 1);
+      this.projectileTrail.material.opacity = 0.25 + ease * 0.55;
+    }
+    if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
+    if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
+    if (p >= 1) this.beginImpact();
+  }
+
+  updateImpact(dt) {
+    this.impactTime += dt;
+    const open = Math.min(1, this.impactTime / 4.8);
+    const off = open * open * 2000;
+    if (this.splitTop) {
+      this.splitTop.position.y = off;
+      this.splitTop.rotation.z = -open * 0.08;
+    }
+    if (this.splitBottom) {
+      this.splitBottom.position.y = -off;
+      this.splitBottom.rotation.z = open * 0.08;
+    }
+    const strike = Math.min(1, this.impactTime / 0.7);
+    if (this.ultimateSlash) {
+      const s = 0.18 + strike * 0.82;
+      this.ultimateSlash.scale.set(2000 * 7 * s, 2000 * 1.7 * s, 1);
+      this.ultimateSlash.material.opacity = Math.max(0, 1 - this.impactTime / 4.2);
+      this.ultimateSlash.material.map.offset.x -= dt * 0.22;
+    }
+    if (this.ultimateBlade) {
+      this.ultimateBlade.material.opacity = Math.max(0, strike * 0.9 - this.impactTime * 0.18);
+      this.ultimateBlade.material.rotation = 0.35 + this.impactTime * 0.18;
+      const bs = 2000 * 2.6 * (0.65 + strike * 0.35);
+      this.ultimateBlade.scale.set(bs, bs, 1);
+    }
+    if (this.earthCore) this.earthCore.rotation.y += dt * 0.12;
+    if (this.coreGlow) this.coreGlow.material.opacity = 0.5 + Math.sin(this.impactTime * 4) * 0.2;
+    if (this.magmaMap) {
+      this.magmaMap.offset.x += dt * 0.035;
+      this.magmaMap.offset.y -= dt * 0.02;
+    }
+    if (this.magmaRim) this.magmaRim.material.opacity = 0.55 + Math.sin(this.impactTime * 8) * 0.25;
+    if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
+    if (this.impactTime > 2.0 && !this.player.enabled) this.player.enabled = true;
+    if (this.impactTime > 2.6 && this.chargeHud) this.chargeHud.classList.add('hidden');
+  }
+
   update(dt) {
     this.time += dt;
     if (this.moonMode) {
       this.moonEarth.rotation.y += dt * 0.006;
-      if (this.earthSplit) {
-        this.splitTime += dt;
-        const t = Math.min(1, this.splitTime / 2.8);
-        const open = Math.min(1, this.splitTime / 2.2);
-        const off = open * open * 2600;
-        if (this.splitTop) {
-          this.splitTop.position.y = off;
-          this.splitTop.rotation.z = -open * 0.07;
-        }
-        if (this.splitBottom) {
-          this.splitBottom.position.y = -off;
-          this.splitBottom.rotation.z = open * 0.07;
-        }
-        const strike = Math.min(1, this.splitTime / 0.55);
-        if (this.ultimateSlash) {
-          const s = 0.18 + strike * 0.82;
-          this.ultimateSlash.scale.set(2000 * 7 * s, 2000 * 1.7 * s, 1);
-          this.ultimateSlash.material.opacity = Math.max(0, 1 - this.splitTime / 3.6);
-          this.ultimateSlash.material.map.offset.x -= dt * 0.22;
-        }
-        if (this.ultimateBlade) {
-          this.ultimateBlade.material.opacity = Math.max(0, strike * 0.9 - this.splitTime * 0.22);
-          this.ultimateBlade.material.rotation = 0.35 + this.splitTime * 0.18;
-          const bs = 2000 * 2.6 * (0.65 + strike * 0.35);
-          this.ultimateBlade.scale.set(bs, bs, 1);
-        }
-        if (this.magmaMap) {
-          this.magmaMap.offset.x += dt * 0.035;
-          this.magmaMap.offset.y -= dt * 0.02;
-        }
-        if (this.magmaRim) this.magmaRim.material.opacity = 0.55 + Math.sin(this.splitTime * 8) * 0.25;
-        if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
+      if (this.ultimatePhase === 'charge') {
+        this.updateCharge(dt);
+      } else if (this.ultimatePhase === 'fire') {
+        this.updateFire(dt);
+      } else if (this.earthSplit) {
+        this.updateImpact(dt);
       }
       this.crystalGroup.rotation.y += dt * 0.15;
-      if (this.moonObjective && !this.crystalFound) {
+      if (this.moonObjective && !this.crystalFound && !this.earthSplit) {
         const d = Math.hypot(this.player.pos.x - 70, this.player.pos.z + 6260);
         if (this.moonDistance) this.moonDistance.textContent = `${Math.round(d)}m`;
         if (d < 40) {

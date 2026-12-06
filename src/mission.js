@@ -110,7 +110,11 @@ export class Mission {
       this.ui.toast('地球已經裂開了', '終焉已釋放');
       return true;
     }
-    this.moonGate.splitEarth();
+    if (this.moonGate.ultimatePhase !== 'idle') {
+      this.ui.toast('終焉 · 詠唱中', '等待能量刃命中地球');
+      return true;
+    }
+    this.moonGate.startUltimate();
     return true;
   }
 
