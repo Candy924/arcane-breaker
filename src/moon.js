@@ -74,7 +74,13 @@ function magmaTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = s;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1a0804';
+  ctx.fillStyle = '#b13a12';
+  ctx.fillRect(0, 0, s, s);
+  const base = ctx.createRadialGradient(s * 0.5, s * 0.5, 0, s * 0.5, s * 0.5, s * 0.7);
+  base.addColorStop(0, 'rgba(255,150,54,0.5)');
+  base.addColorStop(0.55, 'rgba(160,45,10,0.2)');
+  base.addColorStop(1, 'rgba(80,18,4,0)');
+  ctx.fillStyle = base;
   ctx.fillRect(0, 0, s, s);
   let seed = 911;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -355,7 +361,7 @@ export class MoonGate {
     const magmaMap = magmaTexture();
     magmaMap.repeat.set(2.5, 2.5);
     const magmaMat = new THREE.MeshBasicMaterial({
-      map: magmaMap, color: 0xffffff, side: THREE.DoubleSide,
+      map: magmaMap, color: 0xffb27a, side: THREE.DoubleSide,
       toneMapped: false, fog: false,
     });
     const capTop = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.995, 72), magmaMat);
