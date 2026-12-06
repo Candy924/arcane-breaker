@@ -412,6 +412,17 @@ export class MoonGate {
     this.projectileTrail.position.copy(start);
     this.projectileTrail.scale.set(80, 80, 1);
     this.scene.add(this.projectileTrail);
+    this.fireTrail = [];
+    for (let i = 0; i < 7; i++) {
+      const trail = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: artTex(ART.ultimateBlade), color: 0xd8c7ff, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+      }));
+      trail.position.copy(start);
+      trail.scale.set(60, 60, 1);
+      this.scene.add(trail);
+      this.fireTrail.push(trail);
+    }
     if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 發射';
     this.ui.toast('終焉 · 發射', '能量刃正在飛向地球');
     this.effects?.shake?.add?.(0.5);
@@ -424,6 +435,7 @@ export class MoonGate {
     this.impactTime = 0;
     if (this.projectile) this.projectile.visible = false;
     if (this.projectileTrail) this.projectileTrail.visible = false;
+    if (this.fireTrail) for (const trail of this.fireTrail) trail.visible = false;
     if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 命中';
     if (this.chargeBar) this.chargeBar.style.width = '100%';
     if (this.chargePct) this.chargePct.textContent = '100%';
@@ -558,7 +570,7 @@ export class MoonGate {
 
   updateFire(dt) {
     this.fireTime += dt;
-    const p = Math.min(1, this.fireTime / 2.8);
+    const p = Math.min(1, this.fireTime / 3.2);
     const ease = p * p * (3 - 2 * p);
     if (this.projectile) {
       this.projectile.position.lerpVectors(this.fireStart, this.fireTarget, ease);
@@ -572,6 +584,15 @@ export class MoonGate {
       const s = 80 + ease * 900;
       this.projectileTrail.scale.set(s, s, 1);
       this.projectileTrail.material.opacity = 0.25 + ease * 0.55;
+    }
+    if (this.fireTrail) {
+      this.fireTrail.forEach((trail, i) => {
+        const q = Math.max(0, ease - (i + 1) * 0.035);
+        trail.position.lerpVectors(this.fireStart, this.fireTarget, q);
+        const s = (70 + ease * 520) * (1 - i * 0.09);
+        trail.scale.set(s, s, 1);
+        trail.material.opacity = Math.max(0, (0.55 - i * 0.06) * (0.3 + ease));
+      });
     }
     if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
     if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
