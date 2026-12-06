@@ -352,7 +352,7 @@ export class MoonGate {
       if (this.earthSplit) {
         this.splitTime += dt;
         const t = Math.min(1, this.splitTime / 2.8);
-        const off = t * t * 1600;
+        const off = t * t * 2600;
         if (this.splitLeft) {
           this.splitLeft.position.x = -off;
           this.splitLeft.position.y = off * 0.12;
