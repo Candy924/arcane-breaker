@@ -161,7 +161,7 @@ export class MoonGate {
       this.moonGroup.add(rock);
     }
 
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 1 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x66645e, roughness: 1 });
     for (let i = 0; i < 34; i++) {
       const a = (i / 34) * Math.PI * 2;
       const r = 280 + (i % 7) * 260;
@@ -172,10 +172,10 @@ export class MoonGate {
     }
 
     const craterMat = new THREE.MeshBasicMaterial({
-      color: 0x3e3e3a, transparent: true, opacity: 0.42, depthWrite: false, fog: true, side: THREE.DoubleSide,
+      color: 0x3e3e3a, transparent: true, opacity: 0.34, depthWrite: false, fog: true, side: THREE.DoubleSide,
     });
     const ejectaMat = new THREE.MeshBasicMaterial({
-      color: 0xd2d0c6, transparent: true, opacity: 0.2, depthWrite: false, fog: true, side: THREE.DoubleSide,
+      color: 0x68655e, transparent: true, opacity: 0.09, depthWrite: false, fog: true, side: THREE.DoubleSide,
     });
     const makeCrater = (x, z, rad) => {
       const dish = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), craterMat);
@@ -184,14 +184,17 @@ export class MoonGate {
       this.moonGroup.add(dish);
       const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, Math.max(1.4, rad * 0.055), 6, 48), rimMat);
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(x, 0.5, z);
+      rim.position.set(x, 0.35, z);
       this.moonGroup.add(rim);
       const ejecta = new THREE.Mesh(new THREE.RingGeometry(rad * 0.94, rad * 1.22, 48), ejectaMat);
       ejecta.rotation.x = -Math.PI / 2;
       ejecta.position.set(x, 0.07, z);
       this.moonGroup.add(ejecta);
     };
-    makeCrater(0, -90, 52);
+    const nearDish = new THREE.Mesh(new THREE.CircleGeometry(52, 48), craterMat);
+    nearDish.rotation.x = -Math.PI / 2;
+    nearDish.position.set(0, 0.05, -90);
+    this.moonGroup.add(nearDish);
     makeCrater(0, -330, 120);
     makeCrater(-520, -820, 78);
     makeCrater(640, -1280, 150);
