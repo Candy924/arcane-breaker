@@ -168,6 +168,8 @@ export class MoonGate {
     this.moonMode = true;
     if (this.atmosphere) {
       this.atmosphere.moonMode = true;
+      this.atmosphere.high = true;
+      this.atmosphere.setSurfaceVisible(false);
       this.atmosphere.earthGroup.visible = false;
       this.atmosphere.cloudGroup.visible = false;
     }
