@@ -785,19 +785,18 @@ export class SpellSystem {
       const speed = 1100;
       const length = 620;
       const up = new THREE.Vector3(0, 1, 0);
-      this.streamer?.upgradeCorridor(origin, lineDir, length, 44, 3200);
+      this.streamer?.upgradeScreen(origin, forward, length, 1.22, 3600);
       let arrivalIndex = 0;
       const beam = this.city.cutWithPlane({
         normal: up,
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
-        reach: 700,
+        reach: 720,
         camera: this.camera,
         sharpness: 1,
         dir: aim,
-        maxFragments: 700,
+        maxFragments: 1400,
         arrivalSpeed: speed,
         deferBurst: true,
-        corridor: { origin: origin.clone(), dir: lineDir, width: 44, length },
         onArrive: (info) => {
           if (!info?.center) return;
           const c = info.center;
@@ -820,28 +819,17 @@ export class SpellSystem {
         },
       });
       total += beam.cuts;
-      this.effects.skillLine(origin, lineDir, length, color.getHex());
-      if (q > 0) this.effects.skillLineHead(origin, lineDir, length, color.getHex(), length / speed);
-      this.schedule(length / speed, () => {
-        if (q > 0) {
-          const a = origin.clone().addScaledVector(lineDir, 18); a.y = 2;
-          const b = origin.clone().addScaledVector(lineDir, length); b.y = 2;
-          this.effects.shockwave(a, up, color.getHex(), q === 2 ? 3.4 : 2.4, 0.38, 0.12);
-          this.effects.shockwave(b, up, color.getHex(), q === 2 ? 4.6 : 3.2, 0.45, 0.1);
-        }
-      });
       this.schedule(length / speed + 0.04, () => {
         let extra = 0;
         for (const y of [9, 18, 28]) {
           const breakUp = this.city.cutWithPlane({
             normal: up,
             point: new THREE.Vector3(anchor.x, y, anchor.z),
-            reach: 700,
+            reach: 720,
             camera: this.camera,
             sharpness: 1,
             dir: aim,
-            maxFragments: 400,
-            corridor: { origin: origin.clone(), dir: lineDir, width: 44, length },
+            maxFragments: 1000,
           });
           extra += breakUp.cuts;
           for (const c of breakUp.centers || []) {

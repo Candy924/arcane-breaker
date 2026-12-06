@@ -190,6 +190,29 @@ export class CityStreamer {
     return loaded;
   }
 
+  upgradeScreen(origin, forward, range = 620, halfAngle = 1.22, pinMs = 3200) {
+    const until = performance.now() + pinMs;
+    const fx = forward.x, fz = forward.z;
+    const fl = Math.hypot(fx, fz) || 1;
+    const dx = fx / fl, dz = fz / fl;
+    const cosLimit = Math.cos(halfAngle);
+    let loaded = 0;
+    for (const chunk of this.chunks.values()) {
+      const vx = chunk.wx - origin.x;
+      const vz = chunk.wz - origin.z;
+      const dist = Math.hypot(vx, vz);
+      if (dist > range + CHUNK) continue;
+      const along = vx * dx + vz * dz;
+      if (along <= 0) continue;
+      const len = Math.hypot(vx, vz) || 1;
+      if (along / len < cosLimit) continue;
+      chunk.pinUntil = until;
+      chunk.unloading = false;
+      if (!chunk.fullLoaded && !chunk.loading) { this.loadFullChunk(chunk); loaded++; }
+    }
+    return loaded;
+  }
+
   ensureChunks(px, pz) {
     const pcx = Math.floor(px / CHUNK);
     const pcz = Math.floor(pz / CHUNK);
