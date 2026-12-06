@@ -402,7 +402,7 @@ export class MoonGate {
       this.finaleOverlay.style.opacity = '0.08';
     }
     if (this.finaleImg) {
-      this.finaleImg.style.transform = 'translate(-50%, -50%) scale(.08) rotate(-8deg)';
+      this.finaleImg.style.transform = 'translate(-50%, -50%) scale(.06) rotate(-8deg)';
     }
     const target = this.moonEarth.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
@@ -450,8 +450,8 @@ export class MoonGate {
     if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 命中';
     if (this.chargeBar) this.chargeBar.style.width = '100%';
     if (this.chargePct) this.chargePct.textContent = '100%';
-    if (this.finaleOverlay) this.finaleOverlay.style.opacity = '1';
-    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(2.6) rotate(8deg)';
+    if (this.finaleOverlay) this.finaleOverlay.style.opacity = '0.9';
+    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(1.15) rotate(8deg)';
     const map = this.moonEarth.material.map;
     const radius = this.moonEarth.geometry.parameters.radius;
     const group = new THREE.Group();
@@ -469,10 +469,10 @@ export class MoonGate {
       map: magmaMap, color: 0xffb27a, side: THREE.DoubleSide,
       toneMapped: false, fog: false,
     });
-    const capTop = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.995, 72), magmaMat);
+    const capTop = new THREE.Mesh(new THREE.RingGeometry(radius * 0.72, radius * 0.995, 72), magmaMat);
     capTop.rotation.x = Math.PI / 2;
     top.add(capTop);
-    const capBottom = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.995, 72), magmaMat);
+    const capBottom = new THREE.Mesh(new THREE.RingGeometry(radius * 0.72, radius * 0.995, 72), magmaMat);
     capBottom.rotation.x = -Math.PI / 2;
     bottom.add(capBottom);
 
@@ -502,6 +502,16 @@ export class MoonGate {
     coreGlow.scale.set(radius * 3.2, radius * 1.4, 1);
     group.add(coreGlow);
     this.coreGlow = coreGlow;
+    const shock = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 1.02, radius * 1.08, 96),
+      new THREE.MeshBasicMaterial({
+        color: 0x9fd8ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+      })
+    );
+    shock.position.z = 180;
+    group.add(shock);
+    this.shockwave = shock;
     this.splitGroup = group;
     this.splitTop = top;
     this.splitBottom = bottom;
@@ -620,9 +630,9 @@ export class MoonGate {
     }
     if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
     if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
-    if (this.finaleOverlay) this.finaleOverlay.style.opacity = `${0.08 + ease * 0.68}`;
+    if (this.finaleOverlay) this.finaleOverlay.style.opacity = `${0.06 + ease * 0.58}`;
     if (this.finaleImg) {
-      const sc = 0.08 + ease * 1.65;
+      const sc = 0.06 + ease * 0.9;
       this.finaleImg.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)}) rotate(${(-8 + ease * 15).toFixed(2)}deg)`;
     }
     if (p >= 1) this.beginImpact();
@@ -656,6 +666,10 @@ export class MoonGate {
     if (this.earthCore) this.earthCore.rotation.y += dt * 0.12;
     if (this.earthCoreBottom) this.earthCoreBottom.rotation.y -= dt * 0.12;
     if (this.coreGlow) this.coreGlow.material.opacity = 0.5 + Math.sin(this.impactTime * 4) * 0.2;
+    if (this.shockwave) {
+      this.shockwave.scale.setScalar(1 + this.impactTime * 1.35);
+      this.shockwave.material.opacity = Math.max(0, 0.85 - this.impactTime * 0.22);
+    }
     if (this.magmaMap) {
       this.magmaMap.offset.x += dt * 0.035;
       this.magmaMap.offset.y -= dt * 0.02;

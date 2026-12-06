@@ -819,9 +819,9 @@ body.touch .intro-top { padding: 0 18px; }
 .finale-overlay.hidden { display: none; }
 .finale-overlay img {
   position: absolute; left: 50%; top: 50%;
-  width: 118%; height: 118%; object-fit: cover;
+  width: 100%; height: 100%; object-fit: cover;
   transform: translate(-50%, -50%) scale(.12);
-  transform-origin: 74% 76%;
+  transform-origin: 50% 50%;
   mix-blend-mode: screen;
   filter: saturate(1.25) brightness(1.18);
 }
