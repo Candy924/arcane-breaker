@@ -77,6 +77,47 @@ function pathMaterial(colorA, colorB) {
   });
 }
 
+function disposeTree(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose?.();
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.dispose?.();
+    }
+  });
+}
+
+let RIFT_SWIRL = null;
+function riftSwirlTexture() {
+  if (RIFT_SWIRL) return RIFT_SWIRL;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(190,160,255,0.95)');
+  g.addColorStop(0.25, 'rgba(96,32,150,0.85)');
+  g.addColorStop(0.65, 'rgba(38,8,64,0.55)');
+  g.addColorStop(1, 'rgba(10,0,24,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = 'rgba(150,235,255,0.55)';
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    for (let a = 0; a < Math.PI * 2; a += 0.12) {
+      const r = 8 + a * 7 + i * 3;
+      const x = 64 + Math.cos(a + i * 0.8) * r;
+      const y = 64 + Math.sin(a + i * 0.8) * r;
+      if (a === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  RIFT_SWIRL = new THREE.CanvasTexture(c);
+  RIFT_SWIRL.colorSpace = THREE.SRGBColorSpace;
+  return RIFT_SWIRL;
+}
+
 function slashTexture() {
   const size = 256;
   const c = document.createElement('canvas');
@@ -388,6 +429,250 @@ export class SpellSystem {
     };
   }
 
+  castRift(origin, aim, anchor, right, up, normal, gesture, q) {
+    const chargeTime = q === 0 ? 0.3 : 0.55;
+    this._riftPhase = 'charge';
+    this.audio?.riftCharge?.(chargeTime);
+    if (q > 0) this.spawnRiftCharge(origin, aim, chargeTime, q);
+    this.schedule(chargeTime, () => {
+      this._riftPhase = 'blade';
+      this.spawnRiftBlade(origin, aim, anchor, gesture, q);
+      this.ui.skillScreenFx('rift');
+      this.audio?.riftBlade?.();
+      this.schedule(0.22, () => this.riftImpact(anchor, normal, gesture, q, origin));
+    });
+  }
+
+  spawnRiftCharge(origin, aim, duration, q) {
+    const group = new THREE.Group();
+    group.position.copy(origin).addScaledVector(aim, 7);
+    group.position.y = Math.max(1.2, origin.y - 0.35);
+    group.lookAt(this.camera.position);
+
+    const shape = new THREE.Shape();
+    const pts = [
+      [-0.28, -2.0], [-0.52, -1.25], [-0.38, -0.35], [-0.56, 0.45],
+      [-0.25, 1.1], [-0.34, 1.85], [0.02, 2.1], [0.3, 1.35],
+      [0.52, 0.55], [0.4, -0.3], [0.55, -1.15], [0.24, -2.0],
+    ];
+    pts.forEach(([x, y], i) => i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y));
+    shape.closePath();
+    const tearGeo = new THREE.ShapeGeometry(shape);
+    const tearMat = new THREE.MeshBasicMaterial({
+      color: 0x24072f, transparent: true, opacity: 0.82,
+      side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+    });
+    const tear = new THREE.Mesh(tearGeo, tearMat);
+    group.add(tear);
+
+    let vortex = null;
+    if (q === 2) {
+      const vGeo = new THREE.CircleGeometry(0.92, 40);
+      const vMat = new THREE.MeshBasicMaterial({
+        map: riftSwirlTexture(), color: 0x7a3cff, transparent: true,
+        opacity: 0.82, blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+      });
+      vortex = new THREE.Mesh(vGeo, vMat);
+      vortex.position.z = 0.02;
+      group.add(vortex);
+    }
+
+    const edgeMats = [];
+    if (q > 0) {
+      const edgePoints = shape.getPoints(52).map((p) => new THREE.Vector3(p.x, p.y, 0.035));
+      const loops = q === 2 ? 3 : 1;
+      for (let k = 0; k < loops; k++) {
+        const s = 1 + k * 0.075;
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(
+          edgePoints.map((p) => new THREE.Vector3(p.x * s, p.y * s, p.z + k * 0.004))
+        );
+        const lineMat = new THREE.LineBasicMaterial({
+          color: 0x8fe8ff, transparent: true, opacity: 0.55 - k * 0.12,
+          blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+        });
+        const line = new THREE.LineLoop(lineGeo, lineMat);
+        group.add(line);
+        edgeMats.push(lineMat);
+      }
+    }
+
+    const crystals = [];
+    if (q === 2) {
+      const cGeo = new THREE.OctahedronGeometry(0.075, 0);
+      const cMat = new THREE.MeshBasicMaterial({
+        color: 0x9fe8ff, transparent: true, opacity: 0.8,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      });
+      for (let i = 0; i < 12; i++) {
+        const m = new THREE.Mesh(cGeo, cMat);
+        const a = Math.random() * Math.PI * 2;
+        m.position.set(Math.cos(a) * (0.65 + rand(0, 0.5)), rand(-1.9, 1.9), 0.08);
+        group.add(m);
+        crystals.push({ m, a, baseY: m.position.y, speed: rand(0.5, 1.4) });
+      }
+    }
+
+    group.scale.setScalar(0.12);
+    this.scene.add(group);
+    this.transients.push({
+      object: group, age: 0, life: duration,
+      update: (obj, t) => {
+        const s = 0.12 + 1.0 * Math.pow(t, 0.55);
+        obj.scale.setScalar(s);
+        obj.rotation.z = Math.sin(t * 37) * 0.035;
+        if (vortex) vortex.rotation.z += 0.018;
+        for (let i = 0; i < crystals.length; i++) {
+          const c = crystals[i];
+          c.m.position.y = c.baseY + Math.sin(t * 9 + c.a) * 0.12;
+          c.m.rotation.x += 0.03; c.m.rotation.y += 0.04;
+        }
+        for (let i = 0; i < edgeMats.length; i++) {
+          edgeMats[i].opacity = (0.35 + 0.3 * Math.sin(t * 45 + i)) * (0.65 + 0.35 * (1 - t));
+        }
+        tearMat.opacity = 0.82 * (1 - Math.max(0, t - 0.82) / 0.18);
+      },
+      dispose: () => disposeTree(group),
+    });
+  }
+
+  spawnRiftBlade(origin, aim, anchor, gesture, q) {
+    const group = new THREE.Group();
+    group.position.copy(origin).addScaledVector(aim, 8);
+    group.quaternion.copy(this.camera.quaternion);
+    const angle = Math.atan2(-gesture.direction.y, gesture.direction.x) - Math.PI / 2;
+    group.rotateZ(angle);
+
+    const shape = new THREE.Shape();
+    const pts = [
+      [-0.42, -2.9], [-0.82, -1.35], [-0.52, 1.25], [0.02, 3.1],
+      [0.58, 1.15], [0.72, -1.5], [0.24, -2.75],
+    ];
+    pts.forEach(([x, y], i) => i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y));
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x2b0a47, transparent: true, opacity: 0.94,
+      side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+    });
+    const blade = new THREE.Mesh(geo, mat);
+    group.add(blade);
+
+    const backMat = new THREE.MeshBasicMaterial({
+      color: 0x6f2cff, transparent: true, opacity: q === 0 ? 0.1 : 0.24,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false,
+    });
+    const back = new THREE.Mesh(geo, backMat);
+    back.position.z = -0.09;
+    back.scale.setScalar(1.06);
+    group.add(back);
+
+    const edgeGeo = new THREE.BufferGeometry().setFromPoints(
+      shape.getPoints(42).map((p) => new THREE.Vector3(p.x, p.y, 0.02))
+    );
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x9fe8ff, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    });
+    group.add(new THREE.LineLoop(edgeGeo, edgeMat));
+
+    if (q > 0) {
+      const crackGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-0.1, 2.4, 0.025), new THREE.Vector3(0.15, -0.3, 0.025),
+        new THREE.Vector3(0.15, 0.8, 0.025), new THREE.Vector3(-0.55, -1.2, 0.025),
+        new THREE.Vector3(0.02, 0.2, 0.025), new THREE.Vector3(0.5, 1.0, 0.025),
+      ]);
+      group.add(new THREE.LineSegments(crackGeo, new THREE.LineBasicMaterial({
+        color: 0xb78cff, transparent: true, opacity: 0.7,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      })));
+    }
+
+    group.scale.setScalar(0.7);
+    this.scene.add(group);
+    const start = group.position.clone();
+    const end = anchor.clone();
+    const travel = 0.22;
+    let blockTick = 0;
+    this.transients.push({
+      object: group, age: 0, life: travel,
+      update: (obj, t) => {
+        const e = 1 - Math.pow(1 - t, 3);
+        obj.position.lerpVectors(start, end, e);
+        obj.scale.setScalar(0.7 + e * 0.65);
+        obj.rotateZ(Math.sin(t * 32) * 0.012);
+        backMat.opacity = (q === 0 ? 0.1 : 0.24) * (1 - t * 0.5);
+        if (q > 0 && t > blockTick * 0.25 && blockTick < 4) {
+          blockTick++;
+          this.effects.shards(obj.position, 0x8f6cff, 2, 0.8);
+          this.effects.sparks(obj.position, 0x9fe8ff, 3, 10);
+        }
+      },
+      dispose: () => disposeTree(group),
+    });
+  }
+
+  riftImpact(anchor, normal, gesture, q, origin) {
+    this._riftPhase = 'impact';
+    const impactPoint = new THREE.Vector3(anchor.x, 2.0, anchor.z);
+    const result = this.city.cutWithPlane({
+      normal: new THREE.Vector3(0, 1, 0),
+      point: impactPoint,
+      reach: 160,
+      camera: this.camera,
+      sharpness: 1,
+      dir: new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize(),
+      center: anchor,
+      radius: 48,
+      maxFragments: 90,
+    });
+    this.registerDamage(result.cuts, anchor);
+    this._riftCuts = result.cuts;
+    this.ui.setCastBlocks(result.cuts);
+    if (this.activeCast) this.activeCast.cuts = result.cuts;
+    this.ui.floatAt(anchor, '崩界斬', 'skill');
+    this.ui.riftImpact(impactPoint);
+    this.ui.flashScreen(0.1);
+    this.effects.shake.add(0.55);
+    this.effects.flashLight(anchor, 0x8f6cff, 55, 0.35);
+    const shards = q === 2 ? 34 : q === 1 ? 16 : 0;
+    this.effects.shards(impactPoint, 0x9a7cff, shards, 1.6);
+    if (q > 0) this.effects.sparks(impactPoint, 0x9fe8ff, q === 2 ? 34 : 14, 14);
+    this.audio?.riftImpact?.();
+
+    const group = new THREE.Group();
+    group.position.copy(impactPoint);
+    group.quaternion.copy(this.camera.quaternion);
+    const ringMatA = new THREE.MeshBasicMaterial({
+      color: 0x9fe8ff, transparent: true, opacity: 0.95,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false,
+    });
+    const ringMatB = new THREE.MeshBasicMaterial({
+      color: 0x7a3cff, transparent: true, opacity: 0.75,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false,
+    });
+    const ringA = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 64), ringMatA);
+    const ringB = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 48), ringMatB);
+    group.add(ringA, ringB);
+    group.scale.setScalar(0.2);
+    this.scene.add(group);
+    this.transients.push({
+      object: group, age: 0, life: 0.42,
+      update: (obj, t) => {
+        const s = t < 0.22
+          ? 0.2 + (t / 0.22) * 4.3
+          : 4.5 - ((t - 0.22) / 0.78) * 4.42;
+        obj.scale.setScalar(Math.max(0.06, s));
+        ringMatA.opacity = (1 - t) * 0.95;
+        ringMatB.opacity = (1 - t) * 0.65;
+      },
+      dispose: () => disposeTree(group),
+    });
+  }
+
   castSpecial(kind, gesture, screenPoint = null) {
     if (!gesture || this.specialCd > 0) return null;
     const g = gesture;
@@ -425,7 +710,7 @@ export class SpellSystem {
     const meta = kind === 'spatial'
       ? ['空間斬', '直線 620m · 全線腰斬']
       : kind === 'rift'
-        ? ['崩界斬', '三道平行裂縫 · 整排切開']
+        ? ['崩界斬', '單道崩界空間刃 · 邊界撕裂']
         : ['終焉 · 無相', '半徑 82m · 多向粉碎'];
 
     let total = 0;
@@ -511,11 +796,7 @@ export class SpellSystem {
       });
       this.effects.shake.trauma = Math.min(this.effects.shake.trauma, 0.38);
     } else if (kind === 'rift') {
-      for (const off of [-10, 0, 10]) {
-        const p = anchor.clone().addScaledVector(right, off);
-        run(normal.clone(), p, 48);
-        this.effects.skillBurst(p, 0x9fe8ff, 0.55, 0.55);
-      }
+      this.castRift(origin, aim, anchor, right, up, normal, g, qualityRank());
     } else {
       const dirs = [
         new THREE.Vector3(0, 1, 0),
@@ -539,7 +820,7 @@ export class SpellSystem {
       power: 1, reach: 620, directionLabel: kind === 'spatial' ? '前方直線' : '全向',
     }, { blocks: total, reach: 620, cutLabel: meta[1], special: true });
     this.ui.skillRowPulse(kind);
-    this.ui.skillScreenFx(kind);
+    if (kind !== 'rift') this.ui.skillScreenFx(kind);
     if (total === 0) this.ui.toast('技能未命中', '把圓心對準建築再試一次');
     this.activeCast = {
       name: kind === 'spatial' ? '空間斬' : kind === 'rift' ? '崩界斬' : '終焉 · 無相',

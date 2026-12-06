@@ -314,15 +314,62 @@ export class UI {
       line(0, 10, a * 0.16, 1.1);
     } else if (fx.kind === 'rift') {
       const a = (1 - t) * 0.95;
-      line(-0.34, -22, a * 0.9, 6.5);
-      line(0, 0, a, 10.0);
-      line(0.34, 22, a * 0.9, 6.5);
+      line(-0.62, 0, a, 9.5);
+      line(-0.62, 14, a * 0.2, 2.0);
+      line(-0.62, -14, a * 0.2, 2.0);
     } else {
       const a = (1 - t) * 1.0;
       line(-0.62, 0, a * 0.9, 7.0);
       line(0.62, 0, a * 0.9, 7.0);
       line(0, 0, a, 11.0);
       line(Math.PI / 2, 0, a * 0.6, 4.0);
+    }
+    ctx.restore();
+  }
+
+  riftImpact(worldPos) {
+    if (!worldPos || !this.camera) return;
+    const v = worldPos.clone().project(this.camera);
+    if (v.z > 1) return;
+    this.impactFx = {
+      x: (v.x * 0.5 + 0.5) * this.width,
+      y: (-v.y * 0.5 + 0.5) * this.height,
+      life: 0.38, max: 0.38,
+    };
+  }
+
+  _drawImpactFx(dt) {
+    if (!this.impactFx) return;
+    const fx = this.impactFx;
+    fx.life -= dt;
+    if (fx.life <= 0) { this.impactFx = null; return; }
+    const t = 1 - fx.life / fx.max;
+    const ctx = this.ctx;
+    const r = t < 0.24
+      ? 12 + (t / 0.24) * 150
+      : 162 - ((t - 0.24) / 0.76) * 148;
+    const alpha = Math.pow(1 - t, 1.4);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(fx.x, fx.y);
+    ctx.shadowColor = 'rgba(150,235,255,0.95)';
+    ctx.shadowBlur = 24;
+    ctx.strokeStyle = `rgba(190,245,255,${alpha * 0.95})`;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(1, r), 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = `rgba(122,60,255,${alpha * 0.8})`;
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(1, r * 0.8), 0, Math.PI * 2); ctx.stroke();
+    ctx.shadowBlur = 0;
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + t * 2.4;
+      const r0 = r * 0.3, r1 = r * (0.55 + (i % 3) * 0.12);
+      ctx.strokeStyle = `rgba(205,250,255,${alpha * 0.7})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -341,7 +388,7 @@ export class UI {
 
   drawTrail(dt) {
     const ctx = this.ctx;
-    const needsOverlay = this.trailActive || this.trailFade > 0 || !!this.slashFx || !!this.skillFx;
+    const needsOverlay = this.trailActive || this.trailFade > 0 || !!this.slashFx || !!this.skillFx || !!this.impactFx;
     if (!needsOverlay) {
       if (this._overlayDirty) {
         ctx.clearRect(0, 0, this.width, this.height);
@@ -355,6 +402,7 @@ export class UI {
     ctx.clearRect(0, 0, this.width, this.height);
     this._drawSlashFx(dt);
     this._drawSkillFx(dt);
+    this._drawImpactFx(dt);
     if (this.trailActive && this.trailPoints.length > 1) {
       let len = 0;
       for (let i = 1; i < this.trailPoints.length; i++) {

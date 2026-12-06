@@ -218,6 +218,26 @@ export class Audio {
     this.tone(1600, 380, 0.45, 0.035, 'sine', 0.04);
   }
 
+  riftCharge(duration = 0.55) {
+    if (!this.ready) return;
+    this.noise(duration, 0.12, { type: 'bandpass', f0: 160, f1: 720, Q: 1.4, attack: 0.06 });
+    this.tone(72, 180, duration, 0.07, 'sawtooth');
+    this.tone(320, 640, duration, 0.03, 'triangle', 0.05);
+  }
+
+  riftBlade() {
+    if (!this.ready) return;
+    this.noise(0.28, 0.2, { type: 'bandpass', f0: 2800, f1: 420, Q: 1.2, attack: 0.005 });
+    this.tone(420, 62, 0.32, 0.12, 'sawtooth');
+  }
+
+  riftImpact() {
+    if (!this.ready) return;
+    this.tone(120, 26, 0.85, 0.22, 'sine');
+    this.noise(0.65, 0.2, { type: 'lowpass', f0: 1200, f1: 80, Q: 0.7 });
+    this.tone(1200, 220, 0.24, 0.055, 'square');
+  }
+
   skillUnlock() {
     if (!this.ready) return;
     this.tone(523, 1046, 0.75, 0.075, 'triangle');
