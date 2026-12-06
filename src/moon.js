@@ -175,10 +175,10 @@ export class MoonGate {
     }
 
     const craterMat = new THREE.MeshBasicMaterial({
-      color: 0x3e3e3a, transparent: true, opacity: 0.42, depthWrite: false, fog: true,
+      color: 0x3e3e3a, transparent: true, opacity: 0.42, depthWrite: false, fog: true, side: THREE.DoubleSide,
     });
     const ejectaMat = new THREE.MeshBasicMaterial({
-      color: 0xd2d0c6, transparent: true, opacity: 0.2, depthWrite: false, fog: true,
+      color: 0xd2d0c6, transparent: true, opacity: 0.2, depthWrite: false, fog: true, side: THREE.DoubleSide,
     });
     const makeCrater = (x, z, rad) => {
       const dish = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), craterMat);
@@ -194,6 +194,7 @@ export class MoonGate {
       ejecta.position.set(x, 0.07, z);
       this.moonGroup.add(ejecta);
     };
+    makeCrater(0, -90, 52);
     makeCrater(0, -330, 120);
     makeCrater(-520, -820, 78);
     makeCrater(640, -1280, 150);
