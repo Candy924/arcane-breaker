@@ -89,13 +89,6 @@ export class MoonGate {
 
     this.buildGates();
     this.buildMoon();
-    this.warpNebula = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: artTex(ART.nebula), color: 0xd8c7ff, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
-    }));
-    this.warpNebula.visible = false;
-    this.warpNebula.scale.set(700, 700, 1);
-    this.scene.add(this.warpNebula);
     this.hud = document.getElementById('warp-hud');
     this.distanceEl = document.getElementById('warp-distance');
     this.stateEl = document.getElementById('warp-state');
@@ -135,44 +128,49 @@ export class MoonGate {
     this.moonGroup.visible = false;
     this.scene.add(this.moonGroup);
 
+    const moonMap = artTex(ART.moon);
+    moonMap.wrapS = moonMap.wrapT = THREE.RepeatWrapping;
+    moonMap.repeat.set(24, 24);
+    moonMap.anisotropy = 8;
+    const groundGeo = new THREE.PlaneGeometry(60000, 60000, 1, 1);
+    groundGeo.rotateX(-Math.PI / 2);
     const moon = new THREE.Mesh(
-      new THREE.SphereGeometry(1200, 64, 48),
-      new THREE.MeshStandardMaterial({ map: artTex(ART.moon), roughness: 1, metalness: 0, color: 0xaaa9a2 })
+      groundGeo,
+      new THREE.MeshStandardMaterial({ map: moonMap, roughness: 1, metalness: 0, color: 0xb1b0aa })
     );
-    moon.position.set(0, -1200, 0);
+    moon.position.set(0, 0, 0);
     moon.receiveShadow = true;
     this.moonGroup.add(moon);
     this.moon = moon;
 
     const earthMap = this.atmosphere?.earth?.material?.map;
     const earth = new THREE.Mesh(
-      new THREE.SphereGeometry(180, 48, 32),
+      new THREE.SphereGeometry(260, 48, 32),
       new THREE.MeshBasicMaterial({ map: earthMap, fog: false, toneMapped: false })
     );
-    earth.position.set(0, 520, -1600);
+    earth.position.set(0, 620, -2200);
     this.moonGroup.add(earth);
     this.moonEarth = earth;
 
     const rockMat = new THREE.MeshStandardMaterial({
       color: 0x8b8a8f, roughness: 1, flatShading: true, map: artTex(ART.asteroid),
     });
-    for (let i = 0; i < 28; i++) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3 + Math.random() * 8, 0), rockMat);
+    for (let i = 0; i < 90; i++) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(2 + Math.random() * 14, 0), rockMat);
       const a = Math.random() * Math.PI * 2;
-      const r = 80 + Math.random() * 760;
-      rock.position.set(Math.cos(a) * r, 1 + Math.random() * 15, Math.sin(a) * r);
+      const r = 40 + Math.random() * 9000;
+      rock.position.set(Math.cos(a) * r, 0.6 + Math.random() * 8, Math.sin(a) * r);
       rock.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
       this.moonGroup.add(rock);
     }
 
-    // shallow crater rims around the landing site
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 1 });
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2;
-      const r = 200 + (i % 4) * 90;
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(24 + (i % 3) * 14, 1.8, 5, 20), rimMat);
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2;
+      const r = 280 + (i % 7) * 260;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(20 + (i % 5) * 16, 1.6, 5, 24), rimMat);
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(Math.cos(a) * r, 1, Math.sin(a) * r);
+      rim.position.set(Math.cos(a) * r, 0.2, Math.sin(a) * r);
       this.moonGroup.add(rim);
     }
 
@@ -209,12 +207,6 @@ export class MoonGate {
     this.ui.flashScreen(0.7);
     this.audio?.skillUnlock?.();
     this.effects?.shake?.add?.(0.5);
-    if (this.warpNebula) {
-      this.warpNebula.visible = true;
-      this.warpNebula.material.opacity = 0;
-      this.warpNebula.position.copy(this.camera.position);
-      this.warpNebula.scale.set(500, 500, 1);
-    }
   }
 
   arriveMoon() {
@@ -237,7 +229,6 @@ export class MoonGate {
     this.camera.far = 20000;
     this.camera.updateProjectionMatrix();
     if (this.hud) this.hud.classList.add('hidden');
-    if (this.warpNebula) this.warpNebula.visible = false;
     const altitudeValue = document.getElementById('altitude-value');
     const altitudeLayer = document.getElementById('altitude-layer');
     if (altitudeValue) altitudeValue.textContent = '月球';
@@ -261,20 +252,9 @@ export class MoonGate {
   update(dt) {
     this.time += dt;
     if (this.moonMode) {
-      this.moon.rotation.y += dt * 0.001;
       this.moonEarth.rotation.y += dt * 0.006;
       this.crystalGroup.rotation.y += dt * 0.15;
       return;
-    }
-    if (this.warpNebula?.visible) {
-      const p = this.warpTimer / 1.6;
-      this.warpNebula.position.copy(this.camera.position).add(
-        new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).multiplyScalar(420)
-      );
-      this.warpNebula.material.opacity = Math.min(0.9, (1 - p) * 1.6);
-      this.warpNebula.material.rotation += dt * 0.7;
-      const s = 500 + (1 - p) * 700;
-      this.warpNebula.scale.set(s, s, 1);
     }
     for (const gate of this.gates) {
       gate.base.ring.rotation.z += dt * 0.45;

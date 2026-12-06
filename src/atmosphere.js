@@ -152,7 +152,7 @@ export class Atmosphere {
     this.scene.add(this.earthGroup);
 
     const starGeo = new THREE.BufferGeometry();
-    const starCount = 2200;
+    const starCount = 3600;
     const sp = new Float32Array(starCount * 3);
     const rnd = mulberry32(707);
     for (let i = 0; i < starCount; i++) {
@@ -173,17 +173,34 @@ export class Atmosphere {
     this.starfield.renderOrder = -9;
     this.scene.add(this.starfield);
 
-    this.spaceDome = new THREE.Mesh(
-      new THREE.SphereGeometry(9000, 48, 24),
-      new THREE.MeshBasicMaterial({
-        map: artTex(ART.galaxy), side: THREE.BackSide, transparent: true,
-        opacity: 0, depthWrite: false, fog: false, toneMapped: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    this.spaceDome.renderOrder = -8;
-    this.spaceDome.visible = false;
-    this.scene.add(this.spaceDome);
+    const sunCanvas = document.createElement('canvas');
+    sunCanvas.width = sunCanvas.height = 256;
+    const sc = sunCanvas.getContext('2d');
+    const sg = sc.createRadialGradient(128, 128, 0, 128, 128, 128);
+    sg.addColorStop(0, 'rgba(255,255,246,1)');
+    sg.addColorStop(0.16, 'rgba(255,244,196,0.98)');
+    sg.addColorStop(0.38, 'rgba(255,196,104,0.42)');
+    sg.addColorStop(0.72, 'rgba(255,140,60,0.10)');
+    sg.addColorStop(1, 'rgba(255,120,40,0)');
+    sc.fillStyle = sg;
+    sc.fillRect(0, 0, 256, 256);
+    const sunTex = new THREE.CanvasTexture(sunCanvas);
+    sunTex.colorSpace = THREE.SRGBColorSpace;
+    this.sunGroup = new THREE.Group();
+    this.sunCore = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sunTex, color: 0xfff7d8, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    this.sunCore.scale.set(520, 520, 1);
+    this.sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sunTex, color: 0xffb05a, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    this.sunGlow.scale.set(1900, 1900, 1);
+    this.sunGroup.add(this.sunGlow, this.sunCore);
+    this.sunGroup.visible = false;
+    this.scene.add(this.sunGroup);
+    this.sunDir = new THREE.Vector3(0.52, 0.4, -0.75).normalize();
 
     this.cloudDome = new THREE.Mesh(
       new THREE.SphereGeometry(6200, 48, 24),
@@ -258,10 +275,11 @@ export class Atmosphere {
         this.starfield.position.copy(this.camera.position);
         this.starfield.material.opacity = 0.95;
       }
-      if (this.spaceDome) {
-        this.spaceDome.position.copy(this.camera.position);
-        this.spaceDome.visible = true;
-        this.spaceDome.material.opacity = 0.2;
+      if (this.sunGroup) {
+        this.sunGroup.visible = true;
+        this.sunGroup.position.copy(this.camera.position).addScaledVector(this.sunDir, 9000);
+        this.sunCore.material.opacity = 0.95;
+        this.sunGlow.material.opacity = 0.42;
       }
       if (this.cloudDome) this.cloudDome.visible = false;
       if (this.world?.stars) {
@@ -311,10 +329,12 @@ export class Atmosphere {
       this.starfield.position.copy(this.camera.position);
       this.starfield.material.opacity = space * 0.95;
     }
-    if (this.spaceDome) {
-      this.spaceDome.position.copy(this.camera.position);
-      this.spaceDome.visible = space > 0.002;
-      this.spaceDome.material.opacity = space * 0.88;
+    if (this.sunGroup) {
+      const sunFade = smoothstep(1200, 2600, alt);
+      this.sunGroup.visible = sunFade > 0.002;
+      this.sunGroup.position.copy(this.camera.position).addScaledVector(this.sunDir, 9000);
+      this.sunCore.material.opacity = sunFade;
+      this.sunGlow.material.opacity = sunFade * 0.46;
     }
     if (this.cloudDome) {
       this.cloudDome.position.copy(this.camera.position);
