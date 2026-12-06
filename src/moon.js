@@ -361,12 +361,13 @@ export class MoonGate {
     this.player.snapCamera();
 
     this.handBlade = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: artTex(ART.ultimateBlade), color: 0xe5d8ff, transparent: true, opacity: 0,
+      map: artTex(ART.ultimateBladeFinal), color: 0xe5d8ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
       fog: false, toneMapped: false,
     }));
-    this.handBlade.position.set(0.38, -0.24, -0.9);
-    this.handBlade.scale.set(0.02, 0.02, 1);
+    this.handBlade.position.set(0.3, -0.18, -0.9);
+    this.handBlade.material.rotation = 0.12;
+    this.handBlade.scale.set(0.02, 0.008, 1);
     this.camera.add(this.handBlade);
     this.handGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: artTex(ART.ultimate), color: 0xffd8a0, transparent: true, opacity: 0.15,
@@ -406,7 +407,7 @@ export class MoonGate {
     this.projectile.scale.set(40, 13, 1);
     this.scene.add(this.projectile);
     this.projectileTrail = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: artTex(ART.ultimateBlade), color: 0xbba6ff, transparent: true, opacity: 0.7,
+      map: artTex(ART.ultimateBladeFinal), color: 0xbba6ff, transparent: true, opacity: 0.7,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
     }));
     this.projectileTrail.position.copy(start);
@@ -415,7 +416,7 @@ export class MoonGate {
     this.fireTrail = [];
     for (let i = 0; i < 7; i++) {
       const trail = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: artTex(ART.ultimateBlade), color: 0xd8c7ff, transparent: true, opacity: 0,
+        map: artTex(ART.ultimateBladeFinal), color: 0xd8c7ff, transparent: true, opacity: 0,
         blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
       }));
       trail.position.copy(start);
@@ -505,11 +506,11 @@ export class MoonGate {
     this.ultimateSlash = slash;
 
     const blade = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: artTex(ART.ultimateBlade), color: 0xd8c7ff, transparent: true, opacity: 0,
+      map: artTex(ART.ultimateBladeFinal), color: 0xd8c7ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
     }));
-    blade.material.rotation = 0.35;
-    blade.scale.set(radius * 2.6, radius * 2.6, 1);
+    blade.material.rotation = 0.18;
+    blade.scale.set(radius * 4.2, radius * 1.5, 1);
     blade.position.z = 220;
     group.add(blade);
     this.ultimateBlade = blade;
@@ -554,7 +555,7 @@ export class MoonGate {
     const p = Math.min(1, this.chargeTime / 3.2);
     if (this.handBlade) {
       const s = 0.02 + p * 0.58;
-      this.handBlade.scale.set(s, s, 1);
+      this.handBlade.scale.set(s, s * 0.32, 1);
       this.handBlade.material.opacity = p * 0.95;
       this.handBlade.material.rotation += dt * 1.15;
     }
@@ -622,7 +623,7 @@ export class MoonGate {
       this.ultimateBlade.material.opacity = Math.max(0, strike * 0.9 - this.impactTime * 0.18);
       this.ultimateBlade.material.rotation = 0.35 + this.impactTime * 0.18;
       const bs = 2000 * 2.6 * (0.65 + strike * 0.35);
-      this.ultimateBlade.scale.set(bs, bs, 1);
+      this.ultimateBlade.scale.set(bs * 1.85, bs * 0.52, 1);
     }
     if (this.earthCore) this.earthCore.rotation.y += dt * 0.12;
     if (this.coreGlow) this.coreGlow.material.opacity = 0.5 + Math.sin(this.impactTime * 4) * 0.2;
