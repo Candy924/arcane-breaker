@@ -104,6 +104,13 @@ export class World {
     });
   }
 
+  setGroundVisible(visible) {
+    this.groundVisible = visible;
+    if (this.roadGrid) this.roadGrid.visible = visible;
+    if (this.ground) this.ground.visible = visible;
+    if (this.outerGround) this.outerGround.visible = visible;
+  }
+
   setSurfaceVisible(visible) {
     this.surfaceVisible = visible;
     for (const o of this.surfaceObjects) {

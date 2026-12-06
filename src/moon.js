@@ -299,7 +299,7 @@ export class MoonGate {
       if (!nearest || d < nearest.d) nearest = { gate, d };
     }
     if (!nearest) return;
-    const show = alt > 3800 || nearest.d < 650;
+    const show = alt > 3800;
     if (this.hud) this.hud.classList.toggle('hidden', !show);
     if (this.distanceEl) this.distanceEl.textContent = `${Math.round(nearest.d)}m`;
     const ready = this.progression.energy >= 5;

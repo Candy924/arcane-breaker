@@ -121,6 +121,7 @@ export class Atmosphere {
     this.baseFar = camera.far;
     this.sunBase = world.sky?.material?.uniforms?.uSun?.value?.clone?.() || new THREE.Color(0xffd9a8);
     this.high = false;
+    this.groundHigh = false;
     this.layer = 'surface';
     this.cloudSprites = [];
     this.rocks = [];
@@ -284,6 +285,12 @@ export class Atmosphere {
     if (high !== this.high) {
       this.high = high;
       this.setSurfaceVisible(!high);
+      if (!high && this.groundHigh) this.world?.setGroundVisible?.(false);
+    }
+    const groundHigh = this.groundHigh ? alt > 560 : alt > 720;
+    if (groundHigh !== this.groundHigh) {
+      this.groundHigh = groundHigh;
+      this.world?.setGroundVisible?.(!groundHigh);
     }
 
     const sky = this.world?.sky;
