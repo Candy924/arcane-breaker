@@ -75,6 +75,8 @@ export class World {
     this.rand = mulberry32(20261202);
     this.time = 0;
     this.animated = [];
+    this.silhouettes = [];
+    this.fallingDebris = [];
 
     this.buildSky();
     this.buildLights();
@@ -736,10 +738,22 @@ export class World {
       }));
       tower.position.set(x, heightAt(x, z) + h / 2 - 3, z);
       tower.rotation.y = i;
+      tower.userData.noMerge = true;
       this.scene.add(tower);
       const shard = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), new THREE.MeshBasicMaterial({ color: 0x8b6cff }));
       shard.position.set(x, tower.position.y + h / 2 + 0.8, z);
+      shard.userData.noMerge = true;
       this.scene.add(shard);
+      this.silhouettes.push({
+        mesh: tower,
+        shard,
+        w,
+        h,
+        d: w * 0.8,
+        baseY: tower.position.y - h / 2,
+        rotY: i,
+        cut: false,
+      });
     }
 
     // --- planters on the plaza -----------------------------------------
@@ -1096,6 +1110,58 @@ export class World {
     this.clockHour = (6 + p * 24) % 24;
   }
 
+  breakSilhouettes(camera) {
+    if (!camera) return [];
+    camera.updateMatrixWorld();
+    const proj = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(proj);
+    const hits = [];
+    for (const s of this.silhouettes) {
+      if (s.cut) continue;
+      const box = new THREE.Box3(
+        new THREE.Vector3(s.mesh.position.x - s.w / 2, s.baseY, s.mesh.position.z - s.d / 2),
+        new THREE.Vector3(s.mesh.position.x + s.w / 2, s.baseY + s.h, s.mesh.position.z + s.d / 2)
+      );
+      if (!frustum.intersectsBox(box)) continue;
+      s.cut = true;
+      this.cutSilhouette(s);
+      hits.push({ x: s.mesh.position.x, y: s.baseY + 2, z: s.mesh.position.z, w: s.w, h: s.h });
+    }
+    return hits;
+  }
+
+  cutSilhouette(s) {
+    const material = s.mesh.material;
+    s.mesh.visible = false;
+    s.shard.visible = false;
+
+    const lowerH = 2;
+    const upperH = Math.max(1, s.h - lowerH);
+    const lowerGeo = new THREE.BoxGeometry(s.w, lowerH, s.d);
+    const lower = new THREE.Mesh(lowerGeo, material);
+    lower.position.set(s.mesh.position.x, s.baseY + lowerH / 2, s.mesh.position.z);
+    lower.rotation.y = s.rotY;
+    lower.castShadow = true;
+    lower.receiveShadow = true;
+    this.scene.add(lower);
+
+    const upperGeo = new THREE.BoxGeometry(s.w, upperH, s.d);
+    const upper = new THREE.Mesh(upperGeo, material);
+    upper.position.set(s.mesh.position.x, s.baseY + lowerH + upperH / 2, s.mesh.position.z);
+    upper.rotation.y = s.rotY;
+    upper.castShadow = true;
+    upper.receiveShadow = true;
+    this.scene.add(upper);
+    this.fallingDebris.push({
+      mesh: upper,
+      vx: (Math.random() - 0.5) * 1.4,
+      vy: 0,
+      vz: (Math.random() - 0.5) * 1.4,
+      ax: (Math.random() - 0.5) * 0.5,
+      az: (Math.random() - 0.5) * 0.5,
+    });
+  }
+
   update(dt, t) {
     this.time = t;
     this.dayPhase = (this.dayPhase + dt / 600) % 1;
@@ -1122,6 +1188,20 @@ export class World {
       } else if (a.type === 'obelisk') {
         a.obj.position.y = a.baseY + Math.sin(t * 1.5 + a.phase) * 0.18;
         a.obj.rotation.y = t * 0.7;
+      }
+    }
+    for (let i = this.fallingDebris.length - 1; i >= 0; i--) {
+      const d = this.fallingDebris[i];
+      d.vy -= 22 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.ax * dt;
+      d.mesh.rotation.z += d.az * dt;
+      if (d.mesh.position.y < -30) {
+        this.scene.remove(d.mesh);
+        d.mesh.geometry.dispose();
+        this.fallingDebris.splice(i, 1);
       }
     }
     if (this.motes) {

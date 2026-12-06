@@ -128,6 +128,7 @@ async function boot() {
     onPause: () => pauseGame(),
   });
   spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
+  spells.world = world;
   streamer = new CityStreamer(city, player);
   spells.streamer = streamer;
   buildFocus();

@@ -144,6 +144,7 @@ export class SpellSystem {
     this.effects = effects;
     this.audio = audio;
     this.ui = ui;
+    this.world = null;
     this.streamer = null;
     this.slashTex = slashTexture();
     this.hand = new HandModel(camera);
@@ -869,8 +870,19 @@ export class SpellSystem {
         const proxyCount = this.damageProxyPlane(
           up, new THREE.Vector3(anchor.x, 2, anchor.z), 720, null, 900, 10, color.getHex(), aim
         );
-        if (proxyCount > 0) {
-          const shown = total + proxyCount;
+        const silhouettes = this.world?.breakSilhouettes(this.camera) || [];
+        for (const h of silhouettes) {
+          const p = new THREE.Vector3(h.x, h.y, h.z);
+          this.spawnCutFlash(p, aim, color.getHex(), 5);
+          this.effects.sparks(p, color.getHex(), 8, 9);
+          this.effects.shards(p, color.getHex(), 6, 0.9);
+        }
+        if (silhouettes.length) {
+          this.audio?.cut?.(1, 1, 'stone');
+          this.registerDamage(silhouettes.length, anchor);
+        }
+        if (proxyCount > 0 || silhouettes.length > 0) {
+          const shown = total + proxyCount + silhouettes.length;
           this.ui.setCastBlocks(shown);
           if (this.activeCast) this.activeCast.cuts = shown;
         }
