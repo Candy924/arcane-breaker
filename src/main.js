@@ -13,6 +13,7 @@ import { CityStreamer } from './streamer.js';
 import { HandGestureCamera } from './handcam.js';
 import { SKILLS } from './skills.js';
 import { Mission } from './mission.js';
+import { Atmosphere } from './atmosphere.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -57,7 +58,7 @@ const state = {
   victory: false,
 };
 
-let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam, mission;
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam, mission, atmosphere;
 let cloudUpdate;
 let introTime = 0;
 let frames = 0, fpsTime = 0, qualityStep = 0;
@@ -140,6 +141,7 @@ async function boot() {
     pauseGame, resumeGame,
   });
   spells.mission = mission;
+  atmosphere = new Atmosphere({ scene, camera, world, city, streamer, mission });
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {
@@ -176,7 +178,7 @@ async function boot() {
   window.__game = {
     get ready() { return state.ready; },
     get state() { return { ...state, stats: city.stats() }; },
-    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer, mission,
+    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer, mission, atmosphere,
     stats: () => city.stats(),
     skills: () => ({
       kills: city.stats().totalBuildingsCut,
@@ -424,7 +426,8 @@ function loop(t) {
     player.update(dt, state.paused);
     if (!state.paused) {
       world.update(dt, time);
-      city.update(dt, player.pos);
+      atmosphere?.update(dt, player.pos.y);
+      if (!atmosphere?.high) city.update(dt, player.pos);
       streamer?.update(dt);
       mission?.update(dt);
       spells.update(dt);

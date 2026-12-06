@@ -122,6 +122,7 @@ export class CityStreamer {
     this.occluders = [];
     this.occlusionTimer = 0;
     this.destroyed = new Map();
+    this.suspended = false;
     this.cfg = qualityConfig();
     this.frustum = new THREE.Frustum();
     this.proj = new THREE.Matrix4();
@@ -129,6 +130,7 @@ export class CityStreamer {
   }
 
   update(dt, force = false) {
+    if (this.suspended && !force) return;
     this.timer -= dt;
     if (this.timer > 0 && !force) return;
     this.timer = 0.22;
@@ -161,6 +163,14 @@ export class CityStreamer {
       }
     }
     for (const chunk of all) this.updateChunk(chunk, px, pz, force ? 0.24 : dt);
+  }
+
+  setSuspended(suspended) {
+    if (suspended === this.suspended) return;
+    this.suspended = suspended;
+    if (suspended) {
+      for (const chunk of [...this.chunks.values()]) this.removeChunk(chunk);
+    }
   }
 
   pinVisibleFull(camera, range = 220, pinMs = 2600) {

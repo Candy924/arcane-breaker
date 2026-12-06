@@ -759,6 +759,21 @@ body.touch .intro-top { padding: 0 18px; }
 .mission-hud b#crystal-count { color: #e9fdff; font-size: 14px; margin-right: 4px; }
 .mission-chip { padding-left: 10px; border-left: 1px solid rgba(121,244,255,.16); color: #aeb7c9; }
 .mission-chip.ready { color: #ffcf8a; }
+.altitude-hud {
+  position: absolute; right: 30px; top: 238px;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 7px 10px; border: 1px solid rgba(121,244,255,.18);
+  border-radius: 8px; background: rgba(7,12,22,.66);
+  color: var(--muted); font-size: 9px; letter-spacing: .12em;
+}
+.altitude-hud.hidden { display: none; }
+.altitude-hud b { color: #d9fbff; font-size: 12px; letter-spacing: .06em; }
+.altitude-hud em {
+  font-style: normal; padding-left: 8px; border-left: 1px solid rgba(121,244,255,.16);
+  color: #9fe8ff;
+}
+.altitude-hud em[data-layer="atmo"] { color: #b9b2ff; }
+.altitude-hud em[data-layer="space"] { color: #ffcf8a; }
 body.dev-mode .mission-hud { border-color: rgba(255, 190, 110, .55); box-shadow: 0 0 24px rgba(255,150,80,.16); }
 body.dev-mode .mission-hud::before {
   content: 'DEV'; color: #ffcf8a; font-size: 8px; letter-spacing: .16em;

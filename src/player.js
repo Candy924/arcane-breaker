@@ -353,8 +353,9 @@ export class Player {
     if (!this.enabled) { this.snapCamera(); return; }
     if (paused) { this.snapCamera(); return; }
 
+    const flightActive = this.flightUnlocked && this.keys.has('KeyF') && this.flightEnergy > 0.01;
     const baseSpeed = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.6 : 5.1;
-    const speed = baseSpeed * this.speedScale;
+    const speed = baseSpeed * this.speedScale * (flightActive ? 4 : 1);
     this.sprinting = baseSpeed > 6;
     let ix = 0, iz = 0;
     if (this.keys.has('KeyW')) iz += 1;
@@ -366,8 +367,7 @@ export class Player {
       iz += this.touchMove.y;
     }
     const touchMag = Math.hypot(this.touchMove.x, this.touchMove.y);
-    const moveSpeed = (this.isTouch && touchMag > 0.86 ? 8.0 : speed) * (this.isTouch ? this.speedScale : 1);
-    this.sprinting = moveSpeed > 6;
+    const moveSpeed = (this.isTouch && touchMag > 0.86 ? 8.0 : speed) * (this.isTouch ? this.speedScale : 1);    this.sprinting = moveSpeed > 6;
     const len = Math.hypot(ix, iz) || 1;
     ix /= len; iz /= len;
 
@@ -393,9 +393,9 @@ export class Player {
     if (this.grounded) this.flightDepleted = false;
     if (wantsFly && !this.flightDepleted && this.flightEnergy > 0.01) {
       this.flying = true;
-      this.flightEnergy = Math.max(0, this.flightEnergy - 18 * dt);
+      this.flightEnergy = Math.max(0, this.flightEnergy - 5 * dt);
       if (this.flightEnergy <= 0.01) this.flightDepleted = true;
-      this.vel.y += (8.2 - this.vel.y) * Math.min(1, 6 * dt);
+      this.vel.y += (150 - this.vel.y) * Math.min(1, 4 * dt);
       this.grounded = false;
       this.jumpBuffer = 0;
     } else {

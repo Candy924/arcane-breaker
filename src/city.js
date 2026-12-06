@@ -354,6 +354,30 @@ export class City {
     return best;
   }
 
+  setSurfaceVisible(visible) {
+    this.surfaceVisible = visible;
+    for (const b of this.buildings) {
+      if (!b.root) continue;
+      b.root.visible = visible && !b.cut;
+    }
+    for (const f of this.fragments) {
+      if (!f.original && f.group) f.group.visible = visible;
+    }
+    for (const sys of [this.crowd, this.traffic, this.street]) {
+      if (!sys) continue;
+      for (const key of ['mesh', 'group', 'root']) {
+        if (sys[key]) sys[key].visible = visible;
+      }
+      for (const key of ['people', 'halves', 'cars', 'items']) {
+        if (!Array.isArray(sys[key])) continue;
+        for (const item of sys[key]) {
+          const obj = item?.mesh || item;
+          if (obj && obj.visible !== undefined) obj.visible = visible;
+        }
+      }
+    }
+  }
+
   collidesAt(x, z, feetY, headY, radius = 0.36) {
     for (const f of this.fragments) {
       if (f.dead || f.dynamic) continue;

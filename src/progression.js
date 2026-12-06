@@ -80,7 +80,7 @@ export class Progression {
   }
 
   get energyMax() {
-    return 100 + this.energy * 25;
+    return 180 + this.energy * 30;
   }
 
   get slashRange() {

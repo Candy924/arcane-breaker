@@ -75,6 +75,10 @@ export class Mission {
     this.render();
   }
 
+  setSurfaceVisible(visible) {
+    if (this.tower && !this.tower.destroyed) this.tower.group.visible = visible;
+  }
+
   onBuildingCut(b) {
     if (!b || b._crystalDropped) return;
     b._crystalDropped = true;

@@ -90,6 +90,30 @@ export class World {
     this.mergeStaticScenery();
     this.scene.fog = new THREE.FogExp2(0x39324d, 0.0025);
     this.applyTimeOfDay();
+
+    this.surfaceObjects = [];
+    this.scene.traverse((o) => {
+      if (o === this.sky || o === this.stars || o === this.moon) return;
+      if (o.userData?.atmosphere) return;
+      let p = o;
+      while (p) {
+        if (p.isCamera) return;
+        p = p.parent;
+      }
+      if (o.isMesh || o.isSprite || o.isPoints) this.surfaceObjects.push(o);
+    });
+  }
+
+  setSurfaceVisible(visible) {
+    this.surfaceVisible = visible;
+    for (const o of this.surfaceObjects) {
+      if (!visible) {
+        if (o.userData._surfaceVisible === undefined) o.userData._surfaceVisible = o.visible;
+        o.visible = false;
+      } else if (o.userData._surfaceVisible !== false) {
+        o.visible = true;
+      }
+    }
   }
 
   /**
