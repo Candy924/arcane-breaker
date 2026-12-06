@@ -92,6 +92,28 @@ export class Mission {
     if (this.tower && !this.tower.destroyed) this.tower.group.visible = visible;
   }
 
+  canUltimate() {
+    const p = this.progression;
+    return p.damage >= 5 && p.energy >= 5 && p.speed >= 5;
+  }
+
+  tryUltimate() {
+    if (!this.canUltimate()) {
+      this.ui.toast('終焉 · 未解鎖', '斬擊、飛行、速度三項都要滿級');
+      return true;
+    }
+    if (!this.moonGate?.moonMode) {
+      this.ui.toast('終焉 · 無法鎖定', '必須在月球面對地球');
+      return true;
+    }
+    if (this.moonGate.earthSplit) {
+      this.ui.toast('地球已經裂開了', '終焉已釋放');
+      return true;
+    }
+    this.moonGate.splitEarth();
+    return true;
+  }
+
   onBuildingCut(b) {
     if (!b || b._crystalDropped) return;
     b._crystalDropped = true;

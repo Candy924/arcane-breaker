@@ -150,6 +150,7 @@ async function boot() {
     scene, camera, player, atmosphere, progression: mission.progression,
     mission, ui, audio, effects,
   });
+  mission.moonGate = moonGate;
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {
@@ -346,6 +347,10 @@ function handleCast(points, screenPoint = null) {
   }
   if (mission) gesture.reach = Math.min(gesture.reach, mission.progression.slashRange);
   const special = detectSpecial(gesture);
+  if (special === 'finale' && mission?.tryUltimate?.()) {
+    ui.clearTrail();
+    return;
+  }
   if (special) {
     const target = screenPoint || (special === 'spatial' ? points?.[0] : gestureCenter(points));
     const result = spells.castSpecial(special, gesture, target);
@@ -369,7 +374,7 @@ function gestureCenter(points) {
 
 function detectSpecial(g) {
   const kills = city?.stats().totalBuildingsCut || 0;
-  if (g.spiral && kills >= 1000) return 'finale';
+  if (g.spiral && (kills >= 1000 || mission?.canUltimate?.())) return 'finale';
   if (g.zigzag && kills >= 100) return 'rift';
   if (kills >= 10 && !g.closed && g.straightness > 0.9 && g.length > 480) return 'spatial';
   return null;

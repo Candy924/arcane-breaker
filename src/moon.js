@@ -84,6 +84,8 @@ export class MoonGate {
     this.warping = false;
     this.warpTimer = 0;
     this.moonMode = false;
+    this.earthSplit = false;
+    this.splitTime = 0;
     this.crystalFound = false;
     this.lastWarn = 0;
     this.gates = [];
@@ -295,10 +297,78 @@ export class MoonGate {
     this.audio?.impact?.(0.2);
   }
 
+  splitEarth() {
+    if (!this.moonMode || this.earthSplit) return false;
+    this.earthSplit = true;
+    this.splitTime = 0;
+    const map = this.moonEarth.material.map;
+    const radius = this.moonEarth.geometry.parameters.radius;
+    const group = new THREE.Group();
+    group.position.copy(this.moonEarth.position);
+    const matA = new THREE.MeshBasicMaterial({ map, fog: false, toneMapped: false, side: THREE.DoubleSide });
+    const matB = matA.clone();
+    const left = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40, 0, Math.PI), matA);
+    const right = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40, Math.PI, Math.PI), matB);
+    left.rotation.y = Math.PI;
+    group.add(left, right);
+    this.splitGroup = group;
+    this.splitLeft = left;
+    this.splitRight = right;
+
+    const slash = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimate), color: 0xffffff, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    slash.material.rotation = Math.PI / 2;
+    slash.scale.set(radius * 4.2, radius * 1.35, 1);
+    slash.position.z = 120;
+    group.add(slash);
+    this.ultimateSlash = slash;
+
+    this.moonGroup.add(group);
+    this.moonEarth.visible = false;
+    this.ui.flashScreen(0.95);
+    this.audio?.impact?.(0.9);
+    this.audio?.skillUnlock?.();
+    this.effects?.shake?.add?.(0.9);
+    this.ui.toast('終焉 · 裂界', '地球已被劈成兩半');
+    if (this.moonTask) this.moonTask.textContent = '地球已被劈開';
+    const banner = document.getElementById('unlock-banner');
+    if (banner) {
+      const b = banner.querySelector('b');
+      const spans = banner.querySelectorAll('span');
+      if (b) b.textContent = '地球 · 已裂開';
+      if (spans[spans.length - 1]) spans[spans.length - 1].textContent = '終焉 · 裂界';
+      banner.classList.remove('hidden');
+      setTimeout(() => banner.classList.add('hidden'), 5000);
+    }
+    return true;
+  }
+
   update(dt) {
     this.time += dt;
     if (this.moonMode) {
       this.moonEarth.rotation.y += dt * 0.006;
+      if (this.earthSplit) {
+        this.splitTime += dt;
+        const t = Math.min(1, this.splitTime / 2.8);
+        const off = t * t * 1600;
+        if (this.splitLeft) {
+          this.splitLeft.position.x = -off;
+          this.splitLeft.position.y = off * 0.12;
+          this.splitLeft.rotation.z = -t * 0.09;
+        }
+        if (this.splitRight) {
+          this.splitRight.position.x = off;
+          this.splitRight.position.y = -off * 0.12;
+          this.splitRight.rotation.z = t * 0.09;
+        }
+        if (this.ultimateSlash) {
+          this.ultimateSlash.material.opacity = Math.max(0, 1 - this.splitTime / 3.4);
+          const s = 1 + this.splitTime * 0.16;
+          this.ultimateSlash.scale.set(2000 * 4.2 * s, 2000 * 1.35 * s, 1);
+        }
+      }
       this.crystalGroup.rotation.y += dt * 0.15;
       if (this.moonObjective && !this.crystalFound) {
         const d = Math.hypot(this.player.pos.x - 70, this.player.pos.z + 6260);
