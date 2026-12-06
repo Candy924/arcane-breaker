@@ -151,6 +151,9 @@ export class MoonGate {
     this.chargeLabel = document.getElementById('ultimate-label');
     this.chargeBar = document.getElementById('ultimate-bar');
     this.chargePct = document.getElementById('ultimate-pct');
+    this.finaleOverlay = document.getElementById('finale-overlay');
+    this.finaleImg = document.getElementById('finale-overlay-img');
+    if (this.finaleImg) this.finaleImg.src = ART.ultimateBladeFinal;
   }
 
   buildGates() {
@@ -394,6 +397,13 @@ export class MoonGate {
     this.fireTime = 0;
     if (this.handBlade) this.handBlade.visible = false;
     if (this.handGlow) this.handGlow.visible = false;
+    if (this.finaleOverlay) {
+      this.finaleOverlay.classList.remove('hidden');
+      this.finaleOverlay.style.opacity = '0.08';
+    }
+    if (this.finaleImg) {
+      this.finaleImg.style.transform = 'translate(-50%, -50%) scale(.08) rotate(-8deg)';
+    }
     const target = this.moonEarth.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const start = this.camera.position.clone().addScaledVector(dir, 80);
@@ -440,6 +450,8 @@ export class MoonGate {
     if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 命中';
     if (this.chargeBar) this.chargeBar.style.width = '100%';
     if (this.chargePct) this.chargePct.textContent = '100%';
+    if (this.finaleOverlay) this.finaleOverlay.style.opacity = '1';
+    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(2.6) rotate(8deg)';
     const map = this.moonEarth.material.map;
     const radius = this.moonEarth.geometry.parameters.radius;
     const group = new THREE.Group();
@@ -465,13 +477,24 @@ export class MoonGate {
     bottom.add(capBottom);
 
     group.add(top, bottom);
-    const core = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 0.72, 64, 48),
-      new THREE.MeshBasicMaterial({ map: magmaMap, color: 0xffa15c, toneMapped: false, fog: false })
-    );
-    core.position.y = 0;
-    group.add(core);
-    this.earthCore = core;
+    const coreMat = new THREE.MeshBasicMaterial({
+      map: magmaMap, color: 0xffb060, side: THREE.DoubleSide, toneMapped: false, fog: false,
+    });
+    const coreTop = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.72, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2), coreMat);
+    const coreBottom = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.72, 64, 32, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), coreMat);
+    top.add(coreTop);
+    bottom.add(coreBottom);
+    const coreFaceMat = new THREE.MeshBasicMaterial({
+      color: 0xffe0a0, side: THREE.DoubleSide, toneMapped: false, fog: false,
+    });
+    const coreFaceTop = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.72, 64), coreFaceMat);
+    coreFaceTop.rotation.x = Math.PI / 2;
+    top.add(coreFaceTop);
+    const coreFaceBottom = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.72, 64), coreFaceMat);
+    coreFaceBottom.rotation.x = -Math.PI / 2;
+    bottom.add(coreFaceBottom);
+    this.earthCore = coreTop;
+    this.earthCoreBottom = coreBottom;
     const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: artTex(ART.ultimate), color: 0xff7a30, transparent: true, opacity: 0.6,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
@@ -597,6 +620,11 @@ export class MoonGate {
     }
     if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
     if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
+    if (this.finaleOverlay) this.finaleOverlay.style.opacity = `${0.08 + ease * 0.68}`;
+    if (this.finaleImg) {
+      const sc = 0.08 + ease * 1.65;
+      this.finaleImg.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)}) rotate(${(-8 + ease * 15).toFixed(2)}deg)`;
+    }
     if (p >= 1) this.beginImpact();
   }
 
@@ -626,6 +654,7 @@ export class MoonGate {
       this.ultimateBlade.scale.set(bs * 1.85, bs * 0.52, 1);
     }
     if (this.earthCore) this.earthCore.rotation.y += dt * 0.12;
+    if (this.earthCoreBottom) this.earthCoreBottom.rotation.y -= dt * 0.12;
     if (this.coreGlow) this.coreGlow.material.opacity = 0.5 + Math.sin(this.impactTime * 4) * 0.2;
     if (this.magmaMap) {
       this.magmaMap.offset.x += dt * 0.035;
@@ -633,6 +662,11 @@ export class MoonGate {
     }
     if (this.magmaRim) this.magmaRim.material.opacity = 0.55 + Math.sin(this.impactTime * 8) * 0.25;
     if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
+    if (this.finaleOverlay) {
+      const op = this.impactTime < 0.4 ? 1 : Math.max(0, 1 - (this.impactTime - 0.4) / 1.8);
+      this.finaleOverlay.style.opacity = `${op}`;
+      if (this.impactTime > 3) this.finaleOverlay.classList.add('hidden');
+    }
     if (this.impactTime > 2.0 && !this.player.enabled) this.player.enabled = true;
     if (this.impactTime > 2.6 && this.chargeHud) this.chargeHud.classList.add('hidden');
   }
