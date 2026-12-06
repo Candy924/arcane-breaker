@@ -159,7 +159,7 @@ async function boot() {
   window.__game = {
     get ready() { return state.ready; },
     get state() { return { ...state, stats: city.stats() }; },
-    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui,
+    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer,
     stats: () => city.stats(),
     skills: () => ({
       kills: city.stats().totalBuildingsCut,
