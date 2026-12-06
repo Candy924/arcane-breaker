@@ -39,6 +39,7 @@ export class Player {
     this.bobAmp = 0;
     this.drawing = false;
     this.locked = false;
+    this.fallbackLook = false;
     this.enabled = false;
     this.allowFreeDraw = this.isTouch;
     if (this.isTouch) document.body.classList.add('touch');
@@ -73,7 +74,17 @@ export class Player {
     this._onPointerDown = (e) => {
       if (!this.enabled) return;
       if (e.pointerType === 'touch') { this._touchDown(e); return; }
+      if (e.button === 2 && !this.locked) {
+        e.preventDefault();
+        this.fallbackLook = true;
+        this.dom.setPointerCapture?.(e.pointerId);
+        return;
+      }
       if (e.button !== 0) return;
+      if (!this.locked && !this.allowFreeDraw) {
+        this.requestLock();
+        return;
+      }
       if (this.locked || this.allowFreeDraw) {
         e.preventDefault();
         this.beginDraw(e);
@@ -82,6 +93,12 @@ export class Player {
     this._onPointerMove = (e) => {
       if (!this.enabled) return;
       if (e.pointerType === 'touch') { this._touchMove(e); return; }
+      if (this.fallbackLook && !this.locked) {
+        this.yaw -= (e.movementX || 0) * this.sensitivity;
+        this.pitch -= (e.movementY || 0) * this.sensitivity;
+        this.pitch = clamp(this.pitch, -1.42, 1.42);
+        return;
+      }
       if (this.drawing) {
         if (this.locked) {
           this.drawCursor.x += e.movementX || 0;
@@ -103,6 +120,7 @@ export class Player {
     };
     this._onPointerUp = (e) => {
       if (e.pointerType === 'touch') { this._touchUp(e); return; }
+      if (e.button === 2) { this.fallbackLook = false; return; }
       if (e.button !== 0) return;
       if (!this.drawing) return;
       this.endDraw();
@@ -113,6 +131,7 @@ export class Player {
     this._onPointerLockChange = () => {
       this.locked = document.pointerLockElement === this.dom;
       if (!this.locked && this.drawing) this.cancelDraw();
+      if (this.locked) this.fallbackLook = false;
       this.onLockChange(this.locked);
     };
     this._onContext = (e) => e.preventDefault();
@@ -269,11 +288,9 @@ export class Player {
     if (this.isTouch) return true;
     if (this.locked) return true;
     try {
-      const p = this.dom.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) await p.catch(() => this.dom.requestPointerLock());
-    } catch {
-      this.dom.requestPointerLock();
-    }
+      const p = this.dom.requestPointerLock();
+      if (p && p.then) await p;
+    } catch { /* lock can be denied; game must remain playable */ }
     return this.locked;
   }
 

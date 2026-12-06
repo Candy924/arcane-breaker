@@ -15,6 +15,7 @@ import { SKILLS } from './skills.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
+const DESKTOP = params.get('desktop') === '1';
 const DEMO = params.get('demo');
 const QUALITY = params.get('quality');
 const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
@@ -22,13 +23,17 @@ const QUALITY_KEY = 'arcane-breaker-quality';
 const SHAKE_KEY = 'arcane-breaker-shake';
 let savedQuality = null;
 try { savedQuality = localStorage.getItem(QUALITY_KEY); } catch { /* ignore */ }
-const INITIAL_QUALITY = QUALITY === 'high' || QUALITY === 'low' || QUALITY === 'medium'
+const VALID_QUALITY = (q) => q === 'high' || q === 'medium' || q === 'low' || (DESKTOP && q === 'ultra');
+const INITIAL_QUALITY = VALID_QUALITY(QUALITY)
   ? QUALITY
-  : savedQuality === 'high' || savedQuality === 'medium' || savedQuality === 'low'
+  : VALID_QUALITY(savedQuality)
     ? savedQuality
-    : IS_TOUCH ? 'low' : 'medium';
-const HIGH_QUALITY = INITIAL_QUALITY === 'high';
+    : IS_TOUCH ? 'low' : DESKTOP ? 'ultra' : 'medium';
+const HIGH_QUALITY = INITIAL_QUALITY === 'high' || INITIAL_QUALITY === 'ultra';
+const ULTRA_QUALITY = INITIAL_QUALITY === 'ultra';
 const LOW_QUALITY = INITIAL_QUALITY === 'low';
+if (DESKTOP) document.body.classList.add('desktop');
+window.__ARCANE_DESKTOP = DESKTOP;
 window.__ARCANE_QUALITY = INITIAL_QUALITY;
 const ANTIALIAS = params.get('aa') !== '0';
 const RES_KEY = 'arcane-breaker-resolution';
@@ -72,11 +77,11 @@ async function boot() {
   const savedRes = readResolution();
   resolutionLocked = savedRes !== null;
   const baseRatio = savedRes !== null ? savedRes
-    : LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
+    : LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : ULTRA_QUALITY ? 1.5 : HIGH_QUALITY ? 1.35 : 0.75;
   renderer.setPixelRatio(baseRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = HIGH_QUALITY && !IS_TOUCH;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   if (!HIGH_QUALITY) document.body.classList.add('perf');
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -84,7 +89,7 @@ async function boot() {
   renderer.localClippingEnabled = true;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.08, 700);
+  camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.08, ULTRA_QUALITY ? 900 : 700);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
@@ -212,19 +217,14 @@ function setupEvents() {
     audio.click();
     if (!AUTO) {
       const ok = await player.requestLock();
-      if (!ok) {
-        state.paused = true;
-        ui.setPaused(true);
-      }
+      if (!ok) ui.toast('滑鼠未鎖定', '點擊畫面重試；或按住右鍵轉視角');
     }
   });
   document.getElementById('menu-btn').addEventListener('click', returnToMenu);
 
   document.addEventListener('pointerlockerror', () => {
     if (AUTO || player.isTouch) return;
-    state.paused = true;
-    ui.setPaused(true);
-    ui.toast('無法鎖定滑鼠', '請點擊「繼續世界」再試一次');
+    ui.toast('滑鼠鎖定失敗', '點擊畫面重試；或按住右鍵轉視角');
   });
 
   window.addEventListener('resize', resize);
@@ -261,8 +261,7 @@ async function startGame(silent) {
       player.requestLock();
       setTimeout(() => {
         if (!player.locked && !AUTO) {
-          state.paused = true;
-          ui.setPaused(true);
+          ui.toast('滑鼠未鎖定', '按住右鍵轉視角；點擊畫面可重試鎖定');
         }
       }, 900);
       setTimeout(() => ui.toast('按住左鍵 · 繪出斬擊', '手勢越果斷，威力越強'), 900);
@@ -425,7 +424,7 @@ function loop(t) {
   fpsTime += dt;
   if (fpsTime > 2.4) {
     const fps = frames / fpsTime;
-    if (!resolutionLocked && qualityStep < 2 && fps < 52) {
+    if (!resolutionLocked && window.__ARCANE_QUALITY !== 'ultra' && qualityStep < 2 && fps < 52) {
       qualityStep++;
       const target = qualityStep === 1 ? 0.65 : 0.55;
       renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), target));
@@ -534,7 +533,8 @@ function applyResolution(value) {
     resolutionLocked = false;
     qualityStep = 0;
     try { localStorage.removeItem(RES_KEY); } catch { /* ignore */ }
-    const auto = LOW_QUALITY ? 0.6 : IS_TOUCH ? 0.75 : HIGH_QUALITY ? 1.35 : 0.75;
+    const q = window.__ARCANE_QUALITY;
+    const auto = q === 'low' ? 0.6 : IS_TOUCH ? 0.75 : q === 'ultra' ? 1.5 : q === 'high' ? 1.35 : 0.75;
     renderer.setPixelRatio(auto);
     document.body.classList.toggle('perf', auto < 1);
     ui.toast('解析度：自動', '依 FPS 自動調整');
@@ -558,12 +558,38 @@ function updateQualityButtons() {
 }
 
 function applyQuality(q) {
-  if (!['high', 'medium', 'low'].includes(q)) return;
+  if (!['high', 'medium', 'low', 'ultra'].includes(q)) return;
+  if (q === 'ultra' && !DESKTOP) return;
   window.__ARCANE_QUALITY = q;
   document.body.dataset.quality = q;
   try { localStorage.setItem(QUALITY_KEY, q); } catch { /* ignore */ }
+  const rank = q === 'ultra' ? 3 : q === 'high' ? 2 : q === 'low' ? 0 : 1;
+  document.body.classList.toggle('perf', rank < 1);
+  if (renderer) {
+    renderer.shadowMap.enabled = rank >= 2 && !IS_TOUCH;
+    if (world?.sun) {
+      world.sun.castShadow = rank >= 2;
+      const size = rank >= 3 ? 4096 : 1024;
+      if (world.sun.shadow.mapSize.x !== size) {
+        world.sun.shadow.mapSize.set(size, size);
+        world.sun.shadow.map?.dispose();
+        world.sun.shadow.map = null;
+      }
+    }
+    if (!resolutionLocked) {
+      renderer.setPixelRatio(rank === 3 ? 1.5 : rank === 2 ? 1.35 : rank === 0 ? 0.6 : 0.75);
+    }
+  }
+  if (camera) {
+    camera.far = rank >= 3 ? 900 : 700;
+    camera.updateProjectionMatrix();
+  }
   updateQualityButtons();
-  ui.toast(`畫質：${q === 'high' ? '高' : q === 'medium' ? '中' : '低'}`, q === 'low' ? '只保留光刃與裂隙' : q === 'high' ? '完整粒子與畸變' : '關閉畸變，保留主要效果');
+  const label = q === 'ultra' ? '極致' : q === 'high' ? '高' : q === 'medium' ? '中' : '低';
+  const desc = q === 'ultra' ? '4K 光影 · 540m 視距 · 150% 渲染'
+    : q === 'low' ? '只保留光刃與裂隙'
+      : q === 'high' ? '完整粒子與畸變' : '關閉畸變，保留主要效果';
+  ui.toast(`畫質：${label}`, desc);
 }
 
 function applyShake(enabled) {
@@ -584,6 +610,11 @@ function setupSettings() {
   });
   document.body.dataset.quality = window.__ARCANE_QUALITY;
   updateQualityButtons();
+  if (ULTRA_QUALITY && world?.sun) {
+    world.sun.shadow.mapSize.set(4096, 4096);
+    world.sun.shadow.map?.dispose();
+    world.sun.shadow.map = null;
+  }
   let shakeOn = true;
   try { shakeOn = localStorage.getItem(SHAKE_KEY) !== '0'; } catch { /* ignore */ }
   applyShake(shakeOn);

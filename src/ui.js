@@ -468,7 +468,7 @@ export class UI {
       ctx.stroke();
     };
 
-    if (q === 2) {
+    if (q >= 2) {
       ctx.save();
       ctx.globalAlpha = alpha * 0.1 * bright;
       ctx.strokeStyle = 'rgba(180, 100, 255, 0.8)';

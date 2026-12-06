@@ -131,7 +131,7 @@ async function createWindow(url) {
     });
   });
 
-  await mainWindow.loadURL(url);
+  await mainWindow.loadURL(`${url}?desktop=1`);
 }
 
 const gotLock = app.requestSingleInstanceLock();

@@ -4,5 +4,5 @@ export function qualityLevel() {
 
 export function qualityRank() {
   const q = qualityLevel();
-  return q === 'high' ? 2 : q === 'low' ? 0 : 1;
+  return q === 'ultra' ? 3 : q === 'high' ? 2 : q === 'low' ? 0 : 1;
 }

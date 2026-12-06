@@ -49,7 +49,8 @@ const FACADE_TEX = makeFacadeTexture();
 
 function qualityConfig() {
   const q = qualityRank();
-  if (q === 2) return { full: 4, mid: 6, proxy: 8 };
+  if (q >= 3) return { full: 5, mid: 8, proxy: 10 };
+  if (q >= 2) return { full: 4, mid: 6, proxy: 8 };
   if (q === 0) return { full: 2, mid: 3, proxy: 5 };
   return { full: 3, mid: 5, proxy: 7 };
 }

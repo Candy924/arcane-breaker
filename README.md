@@ -1,4 +1,4 @@
-# 魔法破壞者 · ARCANE BREAKER v1.5.3
+# 魔法破壞者 · ARCANE BREAKER v1.6.0
 
 一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
 
@@ -95,17 +95,17 @@
 
 ---
 
-## Windows 桌面版
+## Windows 桌面極致
 
-下載：[GitHub Releases · v1.5.3](https://github.com/Candy924/arcane-breaker/releases/tag/v1.5.3)
+下載：[GitHub Releases · v1.6.0](https://github.com/Candy924/arcane-breaker/releases/tag/v1.6.0)
 
-- `ARCANE-BREAKER-Setup-1.5.3.exe`：Windows x64 安裝檔
-- `ARCANE-BREAKER-Portable-1.5.3.zip`：免安裝版
+- `ARCANE-BREAKER-Setup-1.6.0.exe`：Windows x64 安裝檔
+- `ARCANE-BREAKER-Portable-1.6.0.zip`：免安裝版
 
 安裝檔：
 
 ```text
-release/ARCANE-BREAKER-Setup-1.5.3.exe
+release/ARCANE-BREAKER-Setup-1.6.0.exe
 ```
 
 下載後請先複製到 `Downloads` 或其他不含中文的路徑再執行；NSIS 3.04 從含中文的路徑啟動時可能無法讀取自身壓縮檔。
@@ -117,6 +117,22 @@ release/ARCANE-BREAKER-Setup-1.5.3.exe
 - 存檔、畫質、解析度與按鍵設定保存在 `%APPDATA%\ARCANE BREAKER`。
 - `F11` 切換全螢幕，`F12` 開發者工具。
 - 解除安裝可從「設定 → 應用程式」或開始功能表。
+
+### 桌面專屬「極致」畫質
+
+- 4096 × 4096 太陽陰影。
+- 150% 預設渲染比例，可切 150% / 200%。
+- 540m 遠景代理視距、900m 相機遠平面。
+- 完整建築半徑 270m，開場約 280 棟完整建築。
+- 完整爆炸、碎片、裂隙與刀光粒子上限。
+- 桌面版預設啟用；瀏覽器版不會顯示此選項。
+
+### 滑鼠鎖定
+
+- 點擊「進入世界」會嘗試鎖定滑鼠。
+- 若 Windows / 遠端桌面拒絕 pointer lock，不會再卡在暫停選單。
+- 鎖定失敗時仍可直接遊玩：**按住滑鼠右鍵拖曳轉視角**。
+- 點擊遊戲畫面可再次嘗試鎖定。
 
 安裝檔目前沒有程式碼簽章，Windows SmartScreen 可能顯示「Windows 已保護您的電腦」；選擇「更多資訊 → 仍要執行」即可。
 
@@ -131,7 +147,7 @@ pnpm run dist
 
 桌面外殼位於 `electron/main.cjs`，NSIS 腳本位於 `desktop/installer.nsi`。
 
-![Windows 桌面版啟動畫面](screenshots/desktop.png)
+![Windows 桌面極致啟動畫面](screenshots/desktop.png)
 
 ## 雲端部署與更新
 
@@ -310,16 +326,16 @@ magic-openworld/
 
 ---
 
-## 效能（v1.5.3）
+## 效能（v1.6.0）
 
-預設是 **效能模式**；想要即時陰影可加 `?quality=high`。
+瀏覽器預設中型畫質；桌面版預設 **極致**。想要網頁即時陰影可加 `?quality=high`。
 
 - 建築：把牆體、簷口、屋頂、門、壁柱合併成 **1 個 vertex-color mesh**；19 棟窗戶各自合併成 **1 個 InstancedMesh**。每棟從 8 draw calls 降到 2。
 - 世界：靜態 opaque / additive 裝飾按材質批次合併；40+ 條道路、攤位、岩石、燈柱不再各自 draw call。
 - 切割：同一 fragment 的所有封口 cap 合併成 1 個 mesh，所有發光刀痕合併成 1 個 mesh。
 - 碎石：整座城市的碎石只用 **1 個 InstancedMesh**，沒有逐塊 physics body；只用小型彈道動畫落地。
 - 物理：fragment 用 **box collider**（不是 convex hull）＋固定 30Hz step；碰撞盒會依切面內縮，避免兩個 sibling 一開始就互穿而被彈飛。
-- 渲染：預設 pixelRatio 0.75、無即時 shadow map、PCF 1024 只在 `quality=high` 開啟；加入便宜的建築接觸陰影。
+- 渲染：網頁預設 pixelRatio 0.75；高畫質 1.35、桌面極致 1.5，並可手動選 150% / 200%。陰影高畫質 1024、桌面極致 4096。
 - Overlay：移除全螢幕 `mix-blend-mode`；閒置時完全跳過 2D 刀光 canvas 的 clear/draw。
 - 自適應：每 2.4 秒量 FPS；<52 降到 0.65，仍不足再降到 0.55，並關閉即時陰影。
 

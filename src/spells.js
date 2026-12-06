@@ -476,7 +476,7 @@ export class SpellSystem {
     group.add(tear);
 
     let vortex = null;
-    if (q === 2) {
+    if (q >= 2) {
       const vGeo = new THREE.CircleGeometry(0.92, 40);
       const vMat = new THREE.MeshBasicMaterial({
         map: riftSwirlTexture(), color: 0x7a3cff, transparent: true,
@@ -491,7 +491,7 @@ export class SpellSystem {
     const edgeMats = [];
     if (q > 0) {
       const edgePoints = shape.getPoints(52).map((p) => new THREE.Vector3(p.x, p.y, 0.035));
-      const loops = q === 2 ? 3 : 1;
+      const loops = q >= 2 ? 3 : 1;
       for (let k = 0; k < loops; k++) {
         const s = 1 + k * 0.075;
         const lineGeo = new THREE.BufferGeometry().setFromPoints(
@@ -508,7 +508,7 @@ export class SpellSystem {
     }
 
     const crystals = [];
-    if (q === 2) {
+    if (q >= 2) {
       const cGeo = new THREE.OctahedronGeometry(0.075, 0);
       const cMat = new THREE.MeshBasicMaterial({
         color: 0x9fe8ff, transparent: true, opacity: 0.8,
@@ -654,7 +654,7 @@ export class SpellSystem {
       });
       totalCuts += upper.cuts;
       for (const c of upper.centers || []) {
-        if (q > 0) this.effects.shards(c, 0x9a7cff, q === 2 ? 3 : 1, 1.0);
+        if (q > 0) this.effects.shards(c, 0x9a7cff, q >= 2 ? 3 : 1, 1.0);
       }
     }
     const splitVertical = this.city.cutWithPlane({
@@ -670,7 +670,7 @@ export class SpellSystem {
     });
     totalCuts += splitVertical.cuts;
     for (const c of splitVertical.centers || []) {
-      if (q > 0) this.effects.shards(c, 0x9a7cff, q === 2 ? 3 : 1, 1.0);
+      if (q > 0) this.effects.shards(c, 0x9a7cff, q >= 2 ? 3 : 1, 1.0);
     }
     totalCuts += this.damageProxyPlane(
       new THREE.Vector3(0, 1, 0), anchor, 160, 48, 320, 8, 0x9fe8ff,
@@ -686,9 +686,9 @@ export class SpellSystem {
     this.ui.flashScreen(0.1);
     this.effects.shake.add(0.55);
     this.effects.flashLight(anchor, 0x8f6cff, 55, 0.35);
-    const shards = q === 2 ? 34 : q === 1 ? 16 : 0;
+    const shards = q >= 2 ? 34 : q === 1 ? 16 : 0;
     this.effects.shards(impactPoint, 0x9a7cff, shards, 1.6);
-    if (q > 0) this.effects.sparks(impactPoint, 0x9fe8ff, q === 2 ? 34 : 14, 14);
+    if (q > 0) this.effects.sparks(impactPoint, 0x9fe8ff, q >= 2 ? 34 : 14, 14);
     this.audio?.riftImpact?.();
 
     const group = new THREE.Group();
@@ -737,8 +737,8 @@ export class SpellSystem {
       const p = new THREE.Vector3(h.x, h.y, h.z);
       this.spawnCutFlash(p, aim || this.worldUp, color, 4);
       if (q > 0) {
-        this.effects.sparks(p, color, q === 2 ? 6 : 3, 7);
-        this.effects.shards(p, color, q === 2 ? 2 : 1, 0.7);
+        this.effects.sparks(p, color, q >= 2 ? 6 : 3, 7);
+        this.effects.shards(p, color, q >= 2 ? 2 : 1, 0.7);
       }
     }
     this.audio?.cut?.(1, 1, 'concrete');
@@ -830,7 +830,7 @@ export class SpellSystem {
       this.city.beginCutBatch(30);
       this.streamer?.pinVisibleFull(this.camera, length + 30, 3400);
       let arrivalIndex = 0;
-      let visualBudget = q === 2 ? 12 : q === 1 ? 8 : 4;
+      let visualBudget = q >= 2 ? 12 : q === 1 ? 8 : 4;
       const beam = this.city.cutWithPlane({
         normal: up,
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
@@ -852,13 +852,13 @@ export class SpellSystem {
             this.effects.spatialFissure(c, lineDir, up, 9 + Math.min(8, idx), color.getHex(), 2.4);
           }
           if (show && q > 0) {
-            this.effects.sparks(c, color.getHex(), q === 2 ? 6 : 3, 8);
-            this.effects.arcaneMotes(c, color.getHex(), q === 2 ? 4 : 2);
+            this.effects.sparks(c, color.getHex(), q >= 2 ? 6 : 3, 8);
+            this.effects.arcaneMotes(c, color.getHex(), q >= 2 ? 4 : 2);
           }
           if (show && info.firstCut && q > 0) {
             const extra = Math.min(6, Math.round((this.city.stats().percent || 0) * 20));
             this.schedule(0.14, () => {
-              this.effects.shards(c, color.getHex(), (q === 2 ? 4 : 2) + extra, 0.8);
+              this.effects.shards(c, color.getHex(), (q >= 2 ? 4 : 2) + extra, 0.8);
             });
           }
           this.registerDamage(1, c);
@@ -867,7 +867,7 @@ export class SpellSystem {
       total += beam.cuts;
       this.schedule(length / speed + 0.04, () => {
         let extra = 0;
-        let extraVisual = q === 2 ? 10 : q === 1 ? 6 : 3;
+        let extraVisual = q >= 2 ? 10 : q === 1 ? 6 : 3;
         for (const y of [9, 18, 28]) {
           const breakUp = this.city.cutWithPlane({
             normal: up,
@@ -885,7 +885,7 @@ export class SpellSystem {
             this.spawnCutFlash(c, aim, color.getHex(), 4);
             if (q > 0) {
               this.effects.spatialFissure(c, lineDir, up, 7, color.getHex(), 1.8);
-              this.effects.shards(c, color.getHex(), q === 2 ? 3 : 1, 0.8);
+              this.effects.shards(c, color.getHex(), q >= 2 ? 3 : 1, 0.8);
             }
           }
         }
