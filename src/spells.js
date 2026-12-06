@@ -205,6 +205,7 @@ export class SpellSystem {
     }
     const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, g.reach);
     this.streamer?.upgradeArea(anchor, 45, 2200);
+    this.streamer?.pinVisibleFull(this.camera, g.reach + 30, 2600);
     this.city.beginCutBatch(10);
 
     this.castPieces = 0;
@@ -625,6 +626,7 @@ export class SpellSystem {
   riftImpact(anchor, normal, gesture, q, origin) {
     this._riftPhase = 'impact';
     this.streamer?.upgradeArea(anchor, 62, 2600);
+    this.streamer?.pinVisibleFull(this.camera, 200, 2800);
     const impactPoint = new THREE.Vector3(anchor.x, 2.0, anchor.z);
     const result = this.city.cutWithPlane({
       normal: new THREE.Vector3(0, 1, 0),
@@ -826,6 +828,7 @@ export class SpellSystem {
       const length = 620;
       const up = new THREE.Vector3(0, 1, 0);
       this.city.beginCutBatch(30);
+      this.streamer?.pinVisibleFull(this.camera, length + 30, 3400);
       let arrivalIndex = 0;
       let visualBudget = q === 2 ? 12 : q === 1 ? 8 : 4;
       const beam = this.city.cutWithPlane({
@@ -902,6 +905,7 @@ export class SpellSystem {
       this.castRift(origin, aim, anchor, right, up, normal, g, qualityRank());
     } else {
       this.streamer?.upgradeArea(anchor, 96, 2800);
+      this.streamer?.pinVisibleFull(this.camera, 260, 3000);
       const dirs = [
         new THREE.Vector3(0, 1, 0),
         new THREE.Vector3(1, 0, 0),

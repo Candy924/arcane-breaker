@@ -162,8 +162,29 @@ export class CityStreamer {
     for (const chunk of all) this.updateChunk(chunk, px, pz, force ? 0.24 : dt);
   }
 
-  upgradeArea(point, radius = 45, pinMs = 1800) {
+  pinVisibleFull(camera, range = 220, pinMs = 2600) {
+    if (!camera) return;
+    camera.updateMatrixWorld();
+    this.proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.proj);
     const until = performance.now() + pinMs;
+    const pos = camera.position;
+    for (const chunk of this.chunks.values()) {
+      if (!chunk.fullLoaded) continue;
+      if (Math.hypot(chunk.wx - pos.x, chunk.wz - pos.z) > range + CHUNK) continue;
+      const sphere = new THREE.Sphere(new THREE.Vector3(chunk.wx, 18, chunk.wz), CHUNK * 0.8 + 30);
+      if (!this.frustum.intersectsSphere(sphere)) continue;
+      chunk.pinUntil = until;
+      chunk.unloading = false;
+      for (const b of chunk.buildings) if (b.root) b.root.visible = true;
+      chunk.mid.visible = false;
+      chunk.far.visible = false;
+      chunk.midFade = 0;
+      chunk.farFade = 0;
+    }
+  }
+
+  upgradeArea(point, radius = 45, pinMs = 1800) {    const until = performance.now() + pinMs;
     let loaded = 0;
     for (const chunk of this.chunks.values()) {
       if (Math.hypot(chunk.wx - point.x, chunk.wz - point.z) > radius + CHUNK * 0.6) continue;
