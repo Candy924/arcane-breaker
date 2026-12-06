@@ -353,7 +353,8 @@ export class Player {
     if (!this.enabled) { this.snapCamera(); return; }
     if (paused) { this.snapCamera(); return; }
 
-    const flightActive = this.flightUnlocked && this.keys.has('KeyF') && this.flightEnergy > 0.01;
+    const spaceHover = this.flightUnlocked && this.pos.y > 4200 && this.flightEnergy > 0.01 && !this.grounded;
+    const flightActive = (this.flightUnlocked && this.keys.has('KeyF') && this.flightEnergy > 0.01) || spaceHover;
     const baseSpeed = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.6 : 5.1;
     const speed = baseSpeed * this.speedScale * (flightActive ? 4 : 1);
     this.sprinting = baseSpeed > 6;
@@ -398,6 +399,12 @@ export class Player {
       this.vel.y += (150 - this.vel.y) * Math.min(1, 4 * dt);
       this.grounded = false;
       this.jumpBuffer = 0;
+    } else if (spaceHover && !this.flightDepleted) {
+      this.flying = true;
+      this.flightEnergy = Math.max(0, this.flightEnergy - 1.4 * dt);
+      if (this.flightEnergy <= 0.01) this.flightDepleted = true;
+      this.vel.y += (0 - this.vel.y) * Math.min(1, 3 * dt);
+      this.grounded = false;
     } else {
       this.flying = false;
       this.vel.y -= 22 * dt;
