@@ -123,6 +123,7 @@ async function boot() {
   });
   spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
   streamer = new CityStreamer(city, player);
+  spells.streamer = streamer;
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {

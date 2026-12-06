@@ -153,12 +153,41 @@ export class CityStreamer {
       chunk.dist = Math.hypot(chunk.wx - px, chunk.wz - pz);
       if (chunk.dist <= this.cfg.full * CHUNK && !chunk.fullLoaded && !chunk.loading) {
         this.loadFullChunk(chunk);
-      } else if (chunk.fullLoaded && chunk.dist > (this.cfg.full + 1.1) * CHUNK) {
+      } else if (chunk.fullLoaded && chunk.dist > (this.cfg.full + 1.1) * CHUNK && performance.now() > (chunk.pinUntil || 0)) {
         chunk.midFade = Math.max(chunk.midFade, 0.55);
         this.unloadFullChunk(chunk);
       }
     }
     for (const chunk of all) this.updateChunk(chunk, px, pz, force ? 0.24 : dt);
+  }
+
+  upgradeArea(point, radius = 45, pinMs = 1800) {
+    const until = performance.now() + pinMs;
+    let loaded = 0;
+    for (const chunk of this.chunks.values()) {
+      if (Math.hypot(chunk.wx - point.x, chunk.wz - point.z) > radius + CHUNK * 0.6) continue;
+      chunk.pinUntil = until;
+      chunk.unloading = false;
+      if (!chunk.fullLoaded && !chunk.loading) { this.loadFullChunk(chunk); loaded++; }
+    }
+    return loaded;
+  }
+
+  upgradeCorridor(origin, dir, length, width = 44, pinMs = 2400) {
+    const until = performance.now() + pinMs;
+    let loaded = 0;
+    for (const chunk of this.chunks.values()) {
+      const dx = chunk.wx - origin.x;
+      const dz = chunk.wz - origin.z;
+      const along = dx * dir.x + dz * dir.z;
+      const perp = Math.abs(dx * dir.z - dz * dir.x);
+      if (along < -CHUNK || along > length + CHUNK) continue;
+      if (perp > width * 0.5 + CHUNK * 0.65) continue;
+      chunk.pinUntil = until;
+      chunk.unloading = false;
+      if (!chunk.fullLoaded && !chunk.loading) { this.loadFullChunk(chunk); loaded++; }
+    }
+    return loaded;
   }
 
   ensureChunks(px, pz) {
@@ -307,7 +336,9 @@ export class CityStreamer {
   updateChunk(chunk, px, pz, dt) {
     const dist = chunk.dist;
     const cfg = this.cfg;
+    const pinned = performance.now() < (chunk.pinUntil || 0);
     const outer = (cfg.proxy + 1.25) * CHUNK;
+    if (pinned) chunk.unloading = false;
     if (dist > outer && !chunk.unloading) {
       chunk.unloading = true;
       const proxyFade = chunk.lod === 'far' ? 'farFade' : 'midFade';
@@ -343,7 +374,7 @@ export class CityStreamer {
     if (chunk.lod === 'near' && lod === 'mid') chunk.midFade = Math.max(chunk.midFade, 0.35);
     chunk.lod = lod;
 
-    const nearVisible = visible && near;
+    const nearVisible = visible && (near || (pinned && chunk.fullLoaded));
     for (const b of chunk.buildings) {
       if (!b.root) continue;
       b.root.visible = nearVisible;

@@ -144,6 +144,7 @@ export class SpellSystem {
     this.effects = effects;
     this.audio = audio;
     this.ui = ui;
+    this.streamer = null;
     this.slashTex = slashTexture();
     this.hand = new HandModel(camera);
     this.transients = [];
@@ -199,6 +200,7 @@ export class SpellSystem {
 
     const hit = this.city.raycastAABB(origin, aim, g.reach);
     const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, g.reach);
+    this.streamer?.upgradeArea(anchor, 45, 2200);
 
     this.castPieces = 0;
     this.activeCast = {
@@ -615,6 +617,7 @@ export class SpellSystem {
 
   riftImpact(anchor, normal, gesture, q, origin) {
     this._riftPhase = 'impact';
+    this.streamer?.upgradeArea(anchor, 62, 2600);
     const impactPoint = new THREE.Vector3(anchor.x, 2.0, anchor.z);
     const result = this.city.cutWithPlane({
       normal: new THREE.Vector3(0, 1, 0),
@@ -782,6 +785,7 @@ export class SpellSystem {
       const speed = 1100;
       const length = 620;
       const up = new THREE.Vector3(0, 1, 0);
+      this.streamer?.upgradeCorridor(origin, lineDir, length, 44, 3200);
       let arrivalIndex = 0;
       const beam = this.city.cutWithPlane({
         normal: up,
@@ -859,6 +863,7 @@ export class SpellSystem {
     } else if (kind === 'rift') {
       this.castRift(origin, aim, anchor, right, up, normal, g, qualityRank());
     } else {
+      this.streamer?.upgradeArea(anchor, 96, 2800);
       const dirs = [
         new THREE.Vector3(0, 1, 0),
         new THREE.Vector3(1, 0, 0),
