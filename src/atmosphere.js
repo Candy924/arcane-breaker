@@ -209,7 +209,14 @@ export class Atmosphere {
     this.time += dt;
     if (this.moonMode) {
       const sky = this.world?.sky;
-      if (sky) sky.position.copy(this.camera.position);
+      if (sky) {
+        sky.position.copy(this.camera.position);
+        const u = sky.material.uniforms;
+        u.uTop.value.setHex(0x000003);
+        u.uMid.value.setHex(0x02040b);
+        u.uHorizon.value.setHex(0x05070f);
+        u.uSun.value.setHex(0x2b3550);
+      }
       if (this.starfield) {
         this.starfield.position.copy(this.camera.position);
         this.starfield.material.opacity = 0.95;
@@ -218,7 +225,10 @@ export class Atmosphere {
         this.world.stars.position.copy(this.camera.position);
         this.world.stars.material.opacity = 0.9;
       }
-      if (this.scene.fog) this.scene.fog.density = 0.00004;
+      if (this.scene.fog) {
+        this.scene.fog.density = 0.00004;
+        this.scene.fog.color.setHex(0x03040a);
+      }
       if (this.camera.far < 20000) {
         this.camera.far = 20000;
         this.camera.updateProjectionMatrix();

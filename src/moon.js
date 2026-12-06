@@ -115,7 +115,7 @@ export class MoonGate {
 
     const moon = new THREE.Mesh(
       new THREE.SphereGeometry(1200, 64, 48),
-      new THREE.MeshStandardMaterial({ map: moonTexture(), roughness: 1, metalness: 0, color: 0xffffff })
+      new THREE.MeshStandardMaterial({ map: moonTexture(), roughness: 1, metalness: 0, color: 0x8e8e88 })
     );
     moon.position.set(0, -1200, 0);
     moon.receiveShadow = true;
