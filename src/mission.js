@@ -137,7 +137,11 @@ export class Mission {
     if (kind === 'damage') this.tower.setDamageLevel(p.damage);
     this.audio?.click?.();
     const title = UPGRADES.find((u) => u.key === kind)?.title || kind;
-    this.ui.toast(`${title}提升`, `目前 Lv${p[kind]} / 5`);
+    if (kind === 'damage') {
+      this.ui.toast(`斬擊傷害 Lv${p.damage}`, `斬擊範圍提升至 ${p.slashRange}m`);
+    } else {
+      this.ui.toast(`${title}提升`, `目前 Lv${p[kind]} / 5`);
+    }
     this.render();
   }
 
@@ -241,6 +245,7 @@ export class Mission {
   resetProgress() {
     if (!window.confirm('確定要重置 Mission 1 的全部進度嗎？')) return;
     try { localStorage.removeItem('arcane-mission1-v1'); } catch { /* ignore */ }
+    try { localStorage.removeItem('arcane-buildings-cut'); } catch { /* ignore */ }
     location.reload();
   }
 }
