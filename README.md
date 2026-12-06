@@ -97,6 +97,11 @@
 
 ## Windows 桌面版
 
+下載：[GitHub Releases · v1.5.3](https://github.com/Candy924/arcane-breaker/releases/tag/v1.5.3)
+
+- `ARCANE-BREAKER-Setup-1.5.3.exe`：Windows x64 安裝檔
+- `ARCANE-BREAKER-Portable-1.5.3.zip`：免安裝版
+
 安裝檔：
 
 ```text
