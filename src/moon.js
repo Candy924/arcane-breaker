@@ -369,7 +369,6 @@ export class MoonGate {
       fog: false, toneMapped: false,
     }));
     this.handBlade.position.set(0.3, -0.18, -0.9);
-    this.handBlade.material.rotation = 0.12;
     this.handBlade.scale.set(0.02, 0.008, 1);
     this.camera.add(this.handBlade);
     this.handGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -397,13 +396,6 @@ export class MoonGate {
     this.fireTime = 0;
     if (this.handBlade) this.handBlade.visible = false;
     if (this.handGlow) this.handGlow.visible = false;
-    if (this.finaleOverlay) {
-      this.finaleOverlay.classList.remove('hidden');
-      this.finaleOverlay.style.opacity = '0.08';
-    }
-    if (this.finaleImg) {
-      this.finaleImg.style.transform = 'translate(-50%, -50%) scale(.06) rotate(-8deg)';
-    }
     const target = this.moonEarth.getWorldPosition(new THREE.Vector3());
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const start = this.camera.position.clone().addScaledVector(dir, 80);
@@ -450,8 +442,11 @@ export class MoonGate {
     if (this.chargeLabel) this.chargeLabel.textContent = '終焉 · 命中';
     if (this.chargeBar) this.chargeBar.style.width = '100%';
     if (this.chargePct) this.chargePct.textContent = '100%';
-    if (this.finaleOverlay) this.finaleOverlay.style.opacity = '0.9';
-    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(1.15) rotate(8deg)';
+    if (this.finaleOverlay) {
+      this.finaleOverlay.classList.remove('hidden');
+      this.finaleOverlay.style.opacity = '0';
+    }
+    if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(1.15)';
     const map = this.moonEarth.material.map;
     const radius = this.moonEarth.geometry.parameters.radius;
     const group = new THREE.Group();
@@ -542,7 +537,7 @@ export class MoonGate {
       map: artTex(ART.ultimateBladeFinal), color: 0xd8c7ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
     }));
-    blade.material.rotation = 0.18;
+    blade.material.rotation = 0;
     blade.scale.set(radius * 4.2, radius * 1.5, 1);
     blade.position.z = 220;
     group.add(blade);
@@ -590,7 +585,6 @@ export class MoonGate {
       const s = 0.02 + p * 0.58;
       this.handBlade.scale.set(s, s * 0.32, 1);
       this.handBlade.material.opacity = p * 0.95;
-      this.handBlade.material.rotation += dt * 1.15;
     }
     if (this.handGlow) {
       const g = 0.08 + p * 1.15;
@@ -610,7 +604,6 @@ export class MoonGate {
       this.projectile.position.lerpVectors(this.fireStart, this.fireTarget, ease);
       const s = 40 + ease * 620;
       this.projectile.scale.set(s, s * 0.32, 1);
-      this.projectile.material.rotation += dt * 0.8;
     }
     if (this.projectileTrail) {
       const q = Math.max(0, ease - 0.075);
@@ -630,11 +623,6 @@ export class MoonGate {
     }
     if (this.chargeBar) this.chargeBar.style.width = `${(p * 100).toFixed(0)}%`;
     if (this.chargePct) this.chargePct.textContent = `${(p * 100).toFixed(0)}%`;
-    if (this.finaleOverlay) this.finaleOverlay.style.opacity = `${0.06 + ease * 0.58}`;
-    if (this.finaleImg) {
-      const sc = 0.06 + ease * 0.9;
-      this.finaleImg.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)}) rotate(${(-8 + ease * 15).toFixed(2)}deg)`;
-    }
     if (p >= 1) this.beginImpact();
   }
 
@@ -644,11 +632,9 @@ export class MoonGate {
     const off = open * open * 2000;
     if (this.splitTop) {
       this.splitTop.position.y = off;
-      this.splitTop.rotation.z = -open * 0.08;
     }
     if (this.splitBottom) {
       this.splitBottom.position.y = -off;
-      this.splitBottom.rotation.z = open * 0.08;
     }
     const strike = Math.min(1, this.impactTime / 0.7);
     if (this.ultimateSlash) {
@@ -659,7 +645,6 @@ export class MoonGate {
     }
     if (this.ultimateBlade) {
       this.ultimateBlade.material.opacity = Math.max(0, strike * 0.9 - this.impactTime * 0.18);
-      this.ultimateBlade.material.rotation = 0.35 + this.impactTime * 0.18;
       const bs = 2000 * 2.6 * (0.65 + strike * 0.35);
       this.ultimateBlade.scale.set(bs * 1.85, bs * 0.52, 1);
     }
@@ -667,8 +652,9 @@ export class MoonGate {
     if (this.earthCoreBottom) this.earthCoreBottom.rotation.y -= dt * 0.12;
     if (this.coreGlow) this.coreGlow.material.opacity = 0.5 + Math.sin(this.impactTime * 4) * 0.2;
     if (this.shockwave) {
-      this.shockwave.scale.setScalar(1 + this.impactTime * 1.35);
-      this.shockwave.material.opacity = Math.max(0, 0.85 - this.impactTime * 0.22);
+      this.shockwave.visible = this.impactTime < 2.0;
+      this.shockwave.scale.setScalar(1 + Math.min(1.4, this.impactTime * 0.5));
+      this.shockwave.material.opacity = Math.max(0, 0.7 - this.impactTime * 0.35);
     }
     if (this.magmaMap) {
       this.magmaMap.offset.x += dt * 0.035;
@@ -677,9 +663,12 @@ export class MoonGate {
     if (this.magmaRim) this.magmaRim.material.opacity = 0.55 + Math.sin(this.impactTime * 8) * 0.25;
     if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
     if (this.finaleOverlay) {
-      const op = this.impactTime < 0.4 ? 1 : Math.max(0, 1 - (this.impactTime - 0.4) / 1.8);
+      let op;
+      if (this.impactTime < 0.18) op = (this.impactTime / 0.18) * 0.85;
+      else if (this.impactTime < 0.5) op = 0.85;
+      else op = Math.max(0, 0.85 - ((this.impactTime - 0.5) / 1.4) * 0.85);
       this.finaleOverlay.style.opacity = `${op}`;
-      if (this.impactTime > 3) this.finaleOverlay.classList.add('hidden');
+      if (this.impactTime > 2.3) this.finaleOverlay.classList.add('hidden');
     }
     if (this.impactTime > 2.0 && !this.player.enabled) this.player.enabled = true;
     if (this.impactTime > 2.6 && this.chargeHud) this.chargeHud.classList.add('hidden');
