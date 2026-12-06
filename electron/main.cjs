@@ -38,13 +38,14 @@ let server = null;
 let mainWindow = null;
 let hotFiles = new Set();
 let hotVersion = null;
+let hotRoot = null;
 
-function cacheRoot() {
+function cacheBase() {
   return path.join(app.getPath('userData'), 'web-cache');
 }
 
-function cacheManifest() {
-  return path.join(cacheRoot(), 'current.json');
+function activePath() {
+  return path.join(cacheBase(), 'active.json');
 }
 
 function logHot(message) {
@@ -76,10 +77,13 @@ function validateManifest(manifest) {
 
 function activeCache() {
   try {
-    const manifest = JSON.parse(fs.readFileSync(cacheManifest(), 'utf8'));
+    const active = JSON.parse(fs.readFileSync(activePath(), 'utf8'));
+    if (!active?.version) return null;
+    const root = path.join(cacheBase(), String(active.version));
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'current.json'), 'utf8'));
     if (!validateManifest(manifest)) return null;
-    if (!fs.existsSync(path.join(cacheRoot(), 'index.html'))) return null;
-    return manifest;
+    if (!fs.existsSync(path.join(root, 'index.html'))) return null;
+    return { manifest, root };
   } catch {
     return null;
   }
@@ -112,8 +116,9 @@ async function fetchManifest() {
 async function hotUpdate() {
   const cached = activeCache();
   if (cached) {
-    hotFiles = new Set(Object.keys(cached.files));
-    hotVersion = String(cached.version);
+    hotFiles = new Set(Object.keys(cached.manifest.files));
+    hotVersion = String(cached.manifest.version);
+    hotRoot = cached.root;
   }
 
   let remote;
@@ -131,17 +136,17 @@ async function hotUpdate() {
   }
   if (hotVersion === remoteVersion) return;
 
-  const staging = path.join(app.getPath('userData'), 'web-cache-next');
+  const targetName = `v${remoteVersion.replace(/[^A-Za-z0-9_.-]/g, '_')}-${Date.now()}`;
+  const target = path.join(cacheBase(), targetName);
   try {
-    await fsp.rm(staging, { recursive: true, force: true });
-    await fsp.mkdir(staging, { recursive: true });
+    await fsp.mkdir(target, { recursive: true });
     const old = cached;
     let fetched = 0;
     for (const [rel, meta] of Object.entries(remote.files)) {
-      const dest = path.join(staging, rel);
+      const dest = path.join(target, rel);
       await fsp.mkdir(path.dirname(dest), { recursive: true });
-      const oldFile = old && old.files?.[rel]?.sha256 === meta.sha256
-        ? path.join(cacheRoot(), rel)
+      const oldFile = old && old.manifest.files?.[rel]?.sha256 === meta.sha256
+        ? path.join(old.root, rel)
         : null;
       if (oldFile && fs.existsSync(oldFile)) {
         await fsp.copyFile(oldFile, dest);
@@ -155,16 +160,17 @@ async function hotUpdate() {
       await fsp.writeFile(dest, buffer);
       fetched++;
     }
-    if (!fs.existsSync(path.join(staging, 'index.html'))) throw new Error('missing index');
-    await fsp.writeFile(path.join(staging, 'current.json'), JSON.stringify(remote), 'utf8');
-    await fsp.rm(cacheRoot(), { recursive: true, force: true });
-    await fsp.rename(staging, cacheRoot());
+    if (!fs.existsSync(path.join(target, 'index.html'))) throw new Error('missing index');
+    await fsp.writeFile(path.join(target, 'current.json'), JSON.stringify(remote), 'utf8');
+    await fsp.mkdir(cacheBase(), { recursive: true });
+    await fsp.writeFile(activePath(), JSON.stringify({ version: targetName }), 'utf8');
     hotFiles = new Set(Object.keys(remote.files));
     hotVersion = remoteVersion;
+    hotRoot = target;
     logHot(`updated to ${remoteVersion}; downloaded ${fetched} files`);
   } catch (err) {
     logHot(`update failed: ${err.message}`);
-    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(target, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -183,8 +189,8 @@ function serveFile(req, res) {
     return;
   }
   let file = path.resolve(ROOT, rel);
-  if (hotFiles.has(rel)) {
-    const cached = path.join(cacheRoot(), rel);
+  if (hotFiles.has(rel) && hotRoot) {
+    const cached = path.join(hotRoot, rel);
     if (fs.existsSync(cached)) file = cached;
   }
   fs.readFile(file, (err, data) => {
