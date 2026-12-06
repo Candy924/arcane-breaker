@@ -444,7 +444,7 @@ export class MoonGate {
     if (this.chargePct) this.chargePct.textContent = '100%';
     if (this.finaleOverlay) {
       this.finaleOverlay.classList.remove('hidden');
-      this.finaleOverlay.style.opacity = '0';
+      this.finaleOverlay.style.opacity = '0.85';
     }
     if (this.finaleImg) this.finaleImg.style.transform = 'translate(-50%, -50%) scale(1.15)';
     const map = this.moonEarth.material.map;
@@ -664,9 +664,8 @@ export class MoonGate {
     if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
     if (this.finaleOverlay) {
       let op;
-      if (this.impactTime < 0.18) op = (this.impactTime / 0.18) * 0.85;
-      else if (this.impactTime < 0.5) op = 0.85;
-      else op = Math.max(0, 0.85 - ((this.impactTime - 0.5) / 1.4) * 0.85);
+      if (this.impactTime < 0.55) op = 0.85;
+      else op = Math.max(0, 0.85 - ((this.impactTime - 0.55) / 1.6) * 0.85);
       this.finaleOverlay.style.opacity = `${op}`;
       if (this.impactTime > 2.3) this.finaleOverlay.classList.add('hidden');
     }

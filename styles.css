@@ -814,7 +814,6 @@ body.touch .intro-top { padding: 0 18px; }
 .finale-overlay {
   position: fixed; inset: 0; z-index: 29; overflow: hidden;
   pointer-events: none; opacity: 0; background: transparent;
-  transition: opacity .18s linear;
 }
 .finale-overlay.hidden { display: none; }
 .finale-overlay img {
