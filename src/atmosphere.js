@@ -207,6 +207,24 @@ export class Atmosphere {
 
   update(dt, altitude) {
     this.time += dt;
+    if (this.moonMode) {
+      const sky = this.world?.sky;
+      if (sky) sky.position.copy(this.camera.position);
+      if (this.starfield) {
+        this.starfield.position.copy(this.camera.position);
+        this.starfield.material.opacity = 0.95;
+      }
+      if (this.world?.stars) {
+        this.world.stars.position.copy(this.camera.position);
+        this.world.stars.material.opacity = 0.9;
+      }
+      if (this.scene.fog) this.scene.fog.density = 0.00004;
+      if (this.camera.far < 20000) {
+        this.camera.far = 20000;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
     const alt = Math.max(0, altitude || 0);
     const atmo = smoothstep(700, 1800, alt);
     const space = smoothstep(3600, 5000, alt);

@@ -774,6 +774,21 @@ body.touch .intro-top { padding: 0 18px; }
 }
 .altitude-hud em[data-layer="atmo"] { color: #b9b2ff; }
 .altitude-hud em[data-layer="space"] { color: #ffcf8a; }
+.altitude-hud em[data-layer="moon"] { color: #d9c8ff; }
+.warp-hud {
+  position: absolute; right: 30px; top: 278px;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 7px 10px; border: 1px solid rgba(183,140,255,.28);
+  border-radius: 8px; background: rgba(14,9,28,.72);
+  color: #b7a6cc; font-size: 9px; letter-spacing: .1em;
+}
+.warp-hud.hidden { display: none; }
+.warp-hud b { color: #e1d4ff; font-size: 12px; letter-spacing: .04em; }
+.warp-hud em {
+  font-style: normal; padding-left: 8px; border-left: 1px solid rgba(183,140,255,.2);
+  color: #d58f9f;
+}
+.warp-hud em.ready { color: #8fffd8; }
 body.dev-mode .mission-hud { border-color: rgba(255, 190, 110, .55); box-shadow: 0 0 24px rgba(255,150,80,.16); }
 body.dev-mode .mission-hud::before {
   content: 'DEV'; color: #ffcf8a; font-size: 8px; letter-spacing: .16em;
@@ -784,6 +799,7 @@ body.dev-mode .mission-hud::before {
   letter-spacing: .06em; text-align: left;
 }
 .intro-dev-hint kbd { color: #c9f9ff; }
+.intro-dev-hint.armed { color: #ffcf8a; text-shadow: 0 0 12px rgba(255,180,80,.35); }
 #upgrade-open {
   margin-left: 5px; padding: 5px 8px; border-radius: 6px;
   border: 1px solid rgba(121,244,255,.3); background: rgba(121,244,255,.08);

@@ -14,6 +14,7 @@ import { HandGestureCamera } from './handcam.js';
 import { SKILLS } from './skills.js';
 import { Mission } from './mission.js';
 import { Atmosphere } from './atmosphere.js';
+import { MoonGate } from './moon.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -58,7 +59,7 @@ const state = {
   victory: false,
 };
 
-let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam, mission, atmosphere;
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam, mission, atmosphere, moonGate;
 let cloudUpdate;
 let introTime = 0;
 let frames = 0, fpsTime = 0, qualityStep = 0;
@@ -69,6 +70,9 @@ let victoryTimer = 0;
 let skillLastKills = 0;
 let skillUiReady = false;
 let devHoldF = false;
+let devArmed = false;
+let devHoldTimer = null;
+let startedAt = 0;
 
 boot();
 
@@ -142,6 +146,10 @@ async function boot() {
   });
   spells.mission = mission;
   atmosphere = new Atmosphere({ scene, camera, world, city, streamer, mission });
+  moonGate = new MoonGate({
+    scene, camera, player, atmosphere, progression: mission.progression,
+    mission, ui, audio, effects,
+  });
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {
@@ -178,7 +186,7 @@ async function boot() {
   window.__game = {
     get ready() { return state.ready; },
     get state() { return { ...state, stats: city.stats() }; },
-    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer, mission, atmosphere,
+    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer, mission, atmosphere, moonGate,
     stats: () => city.stats(),
     skills: () => ({
       kills: city.stats().totalBuildingsCut,
@@ -235,7 +243,25 @@ function setupEvents() {
   window.addEventListener('resize', resize);
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyF') devHoldF = true;
+    if (e.code === 'KeyF') {
+      devHoldF = true;
+      if (!state.started && !devArmed) {
+        clearTimeout(devHoldTimer);
+        devHoldTimer = setTimeout(() => {
+          if (devHoldF) {
+            devArmed = true;
+            const hint = document.getElementById('intro-dev-hint');
+            if (hint) {
+              hint.textContent = 'DEVELOPER MODE 已啟用：點「進入世界」直接全滿級';
+              hint.classList.add('armed');
+            }
+          }
+        }, 550);
+      } else if (state.started && mission && !mission.progression.flightUnlocked
+        && performance.now() - startedAt < 2500) {
+        mission.enableDevMode();
+      }
+    }
     if (e.code === 'Escape' && state.started) {
       e.preventDefault();
       if (state.paused) resumeGame();
@@ -268,8 +294,10 @@ async function startGame(silent) {
   player.enabled = true;
   spells?.hand?.setVisible(true);
   player.snapCamera();
-  if (devHoldF && mission) {
+  startedAt = performance.now();
+  if ((devHoldF || devArmed || params.get('dev') === '1') && mission) {
     mission.enableDevMode();
+    devArmed = false;
     devHoldF = false;
   }
   if (focusCrystal) focusCrystal.userData.group.visible = true;
@@ -427,7 +455,8 @@ function loop(t) {
     if (!state.paused) {
       world.update(dt, time);
       atmosphere?.update(dt, player.pos.y);
-      if (!atmosphere?.high) city.update(dt, player.pos);
+      moonGate?.update(dt);
+      if (!atmosphere?.high && !atmosphere?.moonMode) city.update(dt, player.pos);
       streamer?.update(dt);
       mission?.update(dt);
       spells.update(dt);
