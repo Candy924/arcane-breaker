@@ -1,12 +1,13 @@
 const KEY = 'arcane-mission1-v1';
 
 const COSTS = {
-  damage: [40, 90, 160, 260],
-  energy: [60, 120, 200, 320],
-  speed: [30, 70, 140, 240],
+  damage: [80, 200, 420, 800],
+  energy: [120, 240, 420, 700],
+  speed: [60, 140, 280, 520],
 };
 
 const MAX = { damage: 5, energy: 5, speed: 5 };
+const RANGE = [16, 28, 52, 82, 140];
 
 function read() {
   try {
@@ -82,12 +83,20 @@ export class Progression {
     return 100 + this.energy * 25;
   }
 
+  get slashRange() {
+    return RANGE[this.damage - 1];
+  }
+
+  get rangeFactor() {
+    return this.slashRange / RANGE[RANGE.length - 1];
+  }
+
   get speedScale() {
     return 1 + (this.speed - 1) * 0.08;
   }
 
   get damageLabel() {
-    return `Lv${this.damage}`;
+    return `Lv${this.damage} · ${this.slashRange}m`;
   }
 
   unlockFlight() {
@@ -96,5 +105,15 @@ export class Progression {
     this.towerDestroyed = true;
     this.save();
     return true;
+  }
+
+  enableDevMode() {
+    this.crystals = 9999;
+    this.damage = 5;
+    this.energy = 5;
+    this.speed = 5;
+    this.flightUnlocked = true;
+    this.towerDestroyed = true;
+    this.save();
   }
 }

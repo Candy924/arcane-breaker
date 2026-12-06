@@ -632,19 +632,22 @@ export class SpellSystem {
 
   riftImpact(anchor, normal, gesture, q, origin) {
     this._riftPhase = 'impact';
-    this.streamer?.upgradeArea(anchor, 62, 2600);
-    this.streamer?.pinVisibleFull(this.camera, 200, 2800);
-    this.mission?.tryTowerHit(new THREE.Vector3(0, 1, 0), anchor, this.camera, 160);
+    const rangeFactor = this.mission?.progression.rangeFactor ?? 1;
+    const area = 12 + 36 * rangeFactor;
+    const areaReach = area * 3.3;
+    this.streamer?.upgradeArea(anchor, area + 14, 2600);
+    this.streamer?.pinVisibleFull(this.camera, area * 4, 2800);
+    this.mission?.tryTowerHit(new THREE.Vector3(0, 1, 0), anchor, this.camera, areaReach);
     const impactPoint = new THREE.Vector3(anchor.x, 2.0, anchor.z);
     const result = this.city.cutWithPlane({
       normal: new THREE.Vector3(0, 1, 0),
       point: impactPoint,
-      reach: 160,
+      reach: areaReach,
       camera: this.camera,
       sharpness: 1,
       dir: new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize(),
       center: anchor,
-      radius: 48,
+      radius: area,
       maxFragments: 90,
     });
     let totalCuts = result.cuts;
@@ -652,12 +655,12 @@ export class SpellSystem {
       const upper = this.city.cutWithPlane({
         normal: new THREE.Vector3(0, 1, 0),
         point: new THREE.Vector3(anchor.x, y, anchor.z),
-        reach: 160,
+        reach: areaReach,
         camera: this.camera,
         sharpness: 1,
         dir: new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize(),
         center: anchor,
-        radius: 48,
+        radius: area,
         maxFragments: 70,
       });
       totalCuts += upper.cuts;
@@ -681,7 +684,7 @@ export class SpellSystem {
       if (q > 0) this.effects.shards(c, 0x9a7cff, q >= 2 ? 3 : 1, 1.0);
     }
     totalCuts += this.damageProxyPlane(
-      new THREE.Vector3(0, 1, 0), anchor, 160, 48, 320, 8, 0x9fe8ff,
+      new THREE.Vector3(0, 1, 0), anchor, areaReach, area, 320, 8, 0x9fe8ff,
       new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize()
     );
     result.cuts = totalCuts;
@@ -833,7 +836,7 @@ export class SpellSystem {
         Math.min(0.5, (comboLevel - 1) * 0.055)
       );
       const speed = 1100;
-      const length = 620;
+      const length = 620 * (this.mission?.progression.rangeFactor ?? 1);
       const up = new THREE.Vector3(0, 1, 0);
       this.city.beginCutBatch(12);
       this.streamer?.pinVisibleFull(this.camera, length + 30, 3400);
@@ -842,7 +845,7 @@ export class SpellSystem {
       const beam = this.city.cutWithPlane({
         normal: up,
         point: new THREE.Vector3(anchor.x, 2.0, anchor.z),
-        reach: 720,
+        reach: length + 100,
         camera: this.camera,
         sharpness: 1,
         dir: aim,
@@ -874,11 +877,11 @@ export class SpellSystem {
       });
       total += beam.cuts;
       this.schedule(length / speed + 0.04, () => {
-        this.mission?.tryTowerHit(up, new THREE.Vector3(anchor.x, 2, anchor.z), this.camera, 720);
+        this.mission?.tryTowerHit(up, new THREE.Vector3(anchor.x, 2, anchor.z), this.camera, length + 100);
         const proxyCount = this.damageProxyPlane(
-          up, new THREE.Vector3(anchor.x, 2, anchor.z), 720, null, 900, 10, color.getHex(), aim
+          up, new THREE.Vector3(anchor.x, 2, anchor.z), length + 100, null, 900, 10, color.getHex(), aim
         );
-        const silhouettes = this.world?.breakSilhouettes(this.camera) || [];
+        const silhouettes = this.world?.breakSilhouettes(this.camera, length) || [];
         for (const h of silhouettes) {
           const p = new THREE.Vector3(h.x, h.y, h.z);
           this.spawnCutFlash(p, aim, color.getHex(), 5);

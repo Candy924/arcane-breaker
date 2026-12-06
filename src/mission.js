@@ -4,7 +4,7 @@ import { CrystalPickups } from './crystals.js';
 import { AscensionTower } from './ascension.js';
 
 const UPGRADES = [
-  { key: 'damage', title: '斬擊傷害', desc: '提高破壞效率；Lv3 可擊碎升空塔。' },
+  { key: 'damage', title: '斬擊傷害', desc: '提高破壞效率與斬擊距離；Lv3 可擊碎升空塔。' },
   { key: 'energy', title: '飛行能量上限', desc: '解鎖飛行後生效；提高飛行能量上限。' },
   { key: 'speed', title: '移動速度', desc: '地面與飛行移動速度提升。' },
 ];
@@ -39,6 +39,7 @@ export class Mission {
     this.$('upgrade-open')?.addEventListener('click', () => this.openUpgrade());
     this.$('upgrade-btn')?.addEventListener('click', () => this.openUpgrade());
     this.$('upgrade-close')?.addEventListener('click', () => this.closeUpgrade());
+    this.$('reset-progress')?.addEventListener('click', () => this.resetProgress());
     document.querySelectorAll('#upgrade [data-upgrade]').forEach((btn) => {
       btn.addEventListener('click', () => this.buy(btn.dataset.upgrade));
     });
@@ -102,7 +103,7 @@ export class Mission {
   destroyTower(result) {
     const unlocked = this.progression.unlockFlight();
     this.applyMeta();
-    this.crystals.spawn(new THREE.Vector3(result.centerX, 8, result.centerZ), 160, 12);
+    this.crystals.spawn(new THREE.Vector3(result.centerX, 8, result.centerZ), 300, 14);
     this.effects?.skillBurst?.(result.position, 0x9fe8ff, 2.2, 1.8);
     this.effects?.shockwave?.(result.position, new THREE.Vector3(0, 1, 0), 0x9fe8ff, 5.2, 0.65, 0.2);
     this.effects?.shards?.(result.position, 0x9fe8ff, 18, 1.4);
@@ -164,7 +165,7 @@ export class Mission {
     if (crystal) crystal.textContent = p.crystals;
     const panelCrystal = $('upgrade-crystals');
     if (panelCrystal) panelCrystal.textContent = p.crystals;
-    if ($('meta-damage')) $('meta-damage').textContent = `傷害 Lv${p.damage}`;
+    if ($('meta-damage')) $('meta-damage').textContent = `傷害 Lv${p.damage} · ${p.slashRange}m`;
     if ($('meta-flight')) $('meta-flight').textContent = p.flightUnlocked ? '飛行 已解鎖' : '飛行 未解鎖';
     if ($('meta-tower')) {
       $('meta-tower').textContent = p.towerDestroyed
@@ -219,14 +220,26 @@ export class Mission {
     const el = this.$('unlock-banner');
     if (!el) return;
     const t = el.querySelector('b');
-    const s = el.querySelector('span');
+    const spans = el.querySelectorAll('span');
+    const s = spans[spans.length - 1];
     if (t) t.textContent = title;
     if (s) s.textContent = sub;
     el.classList.remove('hidden');
     this.unlockTimer = 4.5;
   }
 
+  enableDevMode() {
+    this.progression.enableDevMode();
+    this.applyMeta();
+    this.tower.hide();
+    document.body.classList.add('dev-mode');
+    this.showUnlock('DEVELOPER MODE', '全滿級 · 水晶 9999 · 飛行已解鎖');
+    this.ui.toast('DEVELOPER MODE', '全滿級已啟用');
+    this.render();
+  }
+
   resetProgress() {
+    if (!window.confirm('確定要重置 Mission 1 的全部進度嗎？')) return;
     try { localStorage.removeItem('arcane-mission1-v1'); } catch { /* ignore */ }
     location.reload();
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const TOWER_X = 52;
-const TOWER_Z = -58;
+const TOWER_X = 0;
+const TOWER_Z = 32;
 const TOWER_H = 56;
 const TOWER_R = 3.2;
 

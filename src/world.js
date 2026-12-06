@@ -1110,7 +1110,7 @@ export class World {
     this.clockHour = (6 + p * 24) % 24;
   }
 
-  breakSilhouettes(camera) {
+  breakSilhouettes(camera, range = 600) {
     if (!camera) return [];
     camera.updateMatrixWorld();
     const proj = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -1123,6 +1123,7 @@ export class World {
         new THREE.Vector3(s.mesh.position.x + s.w / 2, s.baseY + s.h, s.mesh.position.z + s.d / 2)
       );
       if (!frustum.intersectsBox(box)) continue;
+      if (box.distanceToPoint(camera.position) > range) continue;
       s.cut = true;
       this.cutSilhouette(s);
       hits.push({ x: s.mesh.position.x, y: s.baseY + 2, z: s.mesh.position.z, w: s.w, h: s.h });

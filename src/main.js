@@ -67,6 +67,7 @@ let focusRing = null;
 let victoryTimer = 0;
 let skillLastKills = 0;
 let skillUiReady = false;
+let devHoldF = false;
 
 boot();
 
@@ -232,6 +233,7 @@ function setupEvents() {
   window.addEventListener('resize', resize);
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyF') devHoldF = true;
     if (e.code === 'Escape' && state.started) {
       e.preventDefault();
       if (state.paused) resumeGame();
@@ -244,6 +246,9 @@ function setupEvents() {
     if (e.code === 'Enter' && !state.started) {
       startGame(false);
     }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyF') devHoldF = false;
   });
 
   window.addEventListener('error', (e) => {
@@ -261,6 +266,10 @@ async function startGame(silent) {
   player.enabled = true;
   spells?.hand?.setVisible(true);
   player.snapCamera();
+  if (devHoldF && mission) {
+    mission.enableDevMode();
+    devHoldF = false;
+  }
   if (focusCrystal) focusCrystal.userData.group.visible = true;
   if (!silent) {
     if (player.isTouch) {
@@ -305,6 +314,7 @@ function handleCast(points, screenPoint = null) {
     ui.toast('筆勢太短', '在畫面中劃出更完整的軌跡');
     return;
   }
+  if (mission) gesture.reach = Math.min(gesture.reach, mission.progression.slashRange);
   const special = detectSpecial(gesture);
   if (special) {
     const target = screenPoint || (special === 'spatial' ? points?.[0] : gestureCenter(points));
