@@ -129,9 +129,6 @@ export class MoonGate {
     this.scene.add(this.moonGroup);
 
     const moonMap = artTex(ART.moon);
-    moonMap.wrapS = moonMap.wrapT = THREE.RepeatWrapping;
-    moonMap.repeat.set(96, 96);
-    moonMap.anisotropy = 8;
     const groundGeo = new THREE.PlaneGeometry(60000, 60000, 1, 1);
     groundGeo.rotateX(-Math.PI / 2);
     const moon = new THREE.Mesh(
@@ -145,10 +142,10 @@ export class MoonGate {
 
     const earthMap = this.atmosphere?.earth?.material?.map;
     const earth = new THREE.Mesh(
-      new THREE.SphereGeometry(260, 48, 32),
+      new THREE.SphereGeometry(300, 48, 32),
       new THREE.MeshBasicMaterial({ map: earthMap, fog: false, toneMapped: false })
     );
-    earth.position.set(0, 620, -2200);
+    earth.position.set(0, 760, -12000);
     this.moonGroup.add(earth);
     this.moonEarth = earth;
 
