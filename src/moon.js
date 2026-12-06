@@ -84,6 +84,7 @@ export class MoonGate {
     this.warping = false;
     this.warpTimer = 0;
     this.moonMode = false;
+    this.crystalFound = false;
     this.lastWarn = 0;
     this.gates = [];
 
@@ -92,6 +93,9 @@ export class MoonGate {
     this.hud = document.getElementById('warp-hud');
     this.distanceEl = document.getElementById('warp-distance');
     this.stateEl = document.getElementById('warp-state');
+    this.moonObjective = document.getElementById('moon-objective');
+    this.moonTask = document.getElementById('moon-task');
+    this.moonDistance = document.getElementById('moon-distance');
   }
 
   buildGates() {
@@ -142,10 +146,10 @@ export class MoonGate {
 
     const earthMap = this.atmosphere?.earth?.material?.map;
     const earth = new THREE.Mesh(
-      new THREE.SphereGeometry(300, 48, 32),
+      new THREE.SphereGeometry(2000, 64, 48),
       new THREE.MeshBasicMaterial({ map: earthMap, fog: false, toneMapped: false })
     );
-    earth.position.set(0, 760, -12000);
+    earth.position.set(0, 2600, -12000);
     this.moonGroup.add(earth);
     this.moonEarth = earth;
 
@@ -272,6 +276,12 @@ export class MoonGate {
       altitudeLayer.textContent = '靜海';
       altitudeLayer.dataset.layer = 'moon';
     }
+    const surfaceObjective = document.querySelector('#hud > .objective');
+    if (surfaceObjective) surfaceObjective.classList.add('hidden');
+    document.getElementById('skill-panel')?.classList.add('hidden');
+    if (this.moonObjective) this.moonObjective.classList.remove('hidden');
+    const towerChip = document.getElementById('meta-tower');
+    if (towerChip) towerChip.textContent = '月球 已抵達';
     const banner = document.getElementById('unlock-banner');
     if (banner) {
       const b = banner.querySelector('b');
@@ -290,6 +300,16 @@ export class MoonGate {
     if (this.moonMode) {
       this.moonEarth.rotation.y += dt * 0.006;
       this.crystalGroup.rotation.y += dt * 0.15;
+      if (this.moonObjective && !this.crystalFound) {
+        const d = Math.hypot(this.player.pos.x - 70, this.player.pos.z + 6260);
+        if (this.moonDistance) this.moonDistance.textContent = `${Math.round(d)}m`;
+        if (d < 40) {
+          this.crystalFound = true;
+          if (this.moonTask) this.moonTask.textContent = '已找到月球水晶';
+          if (this.moonDistance) this.moonDistance.textContent = '0m';
+          this.ui.toast('月球水晶', '找到紫色水晶地標');
+        }
+      }
       return;
     }
     for (const gate of this.gates) {
