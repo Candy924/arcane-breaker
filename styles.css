@@ -756,6 +756,7 @@ body.touch .intro-top { padding: 0 18px; }
   z-index: 9;
 }
 .mission-hud .crystal-glyph { color: #9fe8ff; font-size: 15px; text-shadow: 0 0 12px rgba(121,244,255,.8); }
+.mission-hud .crystal-glyph.art { color: transparent; text-shadow: none; filter: drop-shadow(0 0 6px rgba(150,200,255,.7)); }
 .mission-hud b#crystal-count { color: #e9fdff; font-size: 14px; margin-right: 4px; }
 .mission-chip { padding-left: 10px; border-left: 1px solid rgba(121,244,255,.16); color: #aeb7c9; }
 .mission-chip.ready { color: #ffcf8a; }

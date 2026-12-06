@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import { ART } from './art.js';
+
+const artLoader = new THREE.TextureLoader();
+function artTex(uri) {
+  const t = artLoader.load(uri);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smoothstep = (a, b, x) => {
@@ -119,7 +128,7 @@ export class Atmosphere {
     this.earthGroup = new THREE.Group();
     this.earthGroup.position.set(0, -5000, 0);
     const earthMat = new THREE.MeshBasicMaterial({
-      map: earthTexture(),
+      map: artTex(ART.earth),
       transparent: true,
       opacity: 0,
       toneMapped: false,
@@ -163,6 +172,30 @@ export class Atmosphere {
     this.starfield.renderOrder = -9;
     this.scene.add(this.starfield);
 
+    this.spaceDome = new THREE.Mesh(
+      new THREE.SphereGeometry(9000, 48, 24),
+      new THREE.MeshBasicMaterial({
+        map: artTex(ART.galaxy), side: THREE.BackSide, transparent: true,
+        opacity: 0, depthWrite: false, fog: false, toneMapped: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.spaceDome.renderOrder = -8;
+    this.spaceDome.visible = false;
+    this.scene.add(this.spaceDome);
+
+    this.cloudDome = new THREE.Mesh(
+      new THREE.SphereGeometry(6200, 48, 24),
+      new THREE.MeshBasicMaterial({
+        map: artTex(ART.clouds), side: THREE.BackSide, transparent: true,
+        opacity: 0, depthWrite: false, fog: false, toneMapped: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.cloudDome.renderOrder = -7;
+    this.cloudDome.visible = false;
+    this.scene.add(this.cloudDome);
+
     this.cloudGroup = new THREE.Group();
     const tex = cloudTexture();
     const rand = mulberry32(338);
@@ -181,7 +214,10 @@ export class Atmosphere {
     }
     this.scene.add(this.cloudGroup);
 
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x2a2c38, roughness: 1, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x7a7684, roughness: 1, metalness: 0.05,
+      map: artTex(ART.asteroid), flatShading: true,
+    });
     for (let i = 0; i < 22; i++) {
       const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(8 + rand() * 26, 0), rockMat);
       const a = rand() * Math.PI * 2;
@@ -221,6 +257,12 @@ export class Atmosphere {
         this.starfield.position.copy(this.camera.position);
         this.starfield.material.opacity = 0.95;
       }
+      if (this.spaceDome) {
+        this.spaceDome.position.copy(this.camera.position);
+        this.spaceDome.visible = true;
+        this.spaceDome.material.opacity = 0.2;
+      }
+      if (this.cloudDome) this.cloudDome.visible = false;
       if (this.world?.stars) {
         this.world.stars.position.copy(this.camera.position);
         this.world.stars.material.opacity = 0.9;
@@ -237,8 +279,8 @@ export class Atmosphere {
     }
     const alt = Math.max(0, altitude || 0);
     const atmo = smoothstep(700, 1800, alt);
-    const space = smoothstep(3600, 5000, alt);
-    const high = this.high ? alt > 850 : alt > 1000;
+    const space = smoothstep(1800, 4800, alt);
+    const high = this.high ? alt > 2200 : alt > 2500;
     if (high !== this.high) {
       this.high = high;
       this.setSurfaceVisible(!high);
@@ -262,6 +304,17 @@ export class Atmosphere {
       this.starfield.position.copy(this.camera.position);
       this.starfield.material.opacity = space * 0.95;
     }
+    if (this.spaceDome) {
+      this.spaceDome.position.copy(this.camera.position);
+      this.spaceDome.visible = space > 0.002;
+      this.spaceDome.material.opacity = space * 0.88;
+    }
+    if (this.cloudDome) {
+      this.cloudDome.position.copy(this.camera.position);
+      const domeFade = smoothstep(450, 1600, alt) * (1 - smoothstep(3600, 4900, alt));
+      this.cloudDome.visible = domeFade > 0.002;
+      this.cloudDome.material.opacity = domeFade * 0.38;
+    }
     if (stars) {
       stars.position.copy(this.camera.position);
       stars.material.opacity = Math.max(stars.material.opacity, 0.18 + space * 0.82);
@@ -279,7 +332,7 @@ export class Atmosphere {
       this.world.roadGrid.material.uniforms.uFogDensity.value = this.scene.fog?.density || 0.0001;
     }
 
-    const earthFade = smoothstep(450, 1600, alt);
+    const earthFade = smoothstep(600, 2400, alt);
     this.earthGroup.visible = earthFade > 0.001;
     this.earth.material.opacity = earthFade;
     this.earthGlow.material.opacity = earthFade * (0.045 + space * 0.11);

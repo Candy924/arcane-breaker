@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Progression } from './progression.js';
 import { CrystalPickups } from './crystals.js';
 import { AscensionTower } from './ascension.js';
+import { ART } from './art.js';
 
 const UPGRADES = [
   { key: 'damage', title: '斬擊傷害', desc: '提高破壞效率與斬擊距離；Lv3 可擊碎升空塔。' },
@@ -32,6 +33,18 @@ export class Mission {
     this.bind();
     this.applyMeta();
     this.render();
+    const glyph = document.querySelector('.crystal-glyph');
+    if (glyph) {
+      glyph.textContent = '';
+      glyph.classList.add('art');
+      glyph.style.backgroundImage = `url("${ART.starCrystal}")`;
+      glyph.style.backgroundSize = 'contain';
+      glyph.style.backgroundRepeat = 'no-repeat';
+      glyph.style.backgroundPosition = 'center';
+      glyph.style.width = '18px';
+      glyph.style.height = '18px';
+      glyph.style.display = 'inline-block';
+    }
   }
 
   bind() {
