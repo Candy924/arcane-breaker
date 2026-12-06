@@ -225,9 +225,9 @@ export class Atmosphere {
       const dark = new THREE.Color(0x000005);
       const mid = new THREE.Color(0x050b19);
       const horizon = new THREE.Color(0x0b1022);
-      u.uTop.value.lerp(dark, Math.max(atmo * 0.82, space * 0.96));
-      u.uMid.value.lerp(mid, Math.max(atmo * 0.78, space * 0.95));
-      u.uHorizon.value.lerp(horizon, Math.max(atmo * 0.78, space * 0.95));
+      u.uTop.value.lerp(dark, Math.max(atmo * 0.985, space * 0.98));
+      u.uMid.value.lerp(mid, Math.max(atmo * 0.975, space * 0.97));
+      u.uHorizon.value.lerp(horizon, Math.max(atmo * 0.975, space * 0.97));
       u.uSun.value.copy(this.sunBase).multiplyScalar(1 - space * 0.55);
     }
     if (this.starfield) {
@@ -245,7 +245,7 @@ export class Atmosphere {
 
     if (this.scene.fog) {
       this.scene.fog.density = this.baseFog * (1 - atmo * 0.92);
-      this.scene.fog.color.lerp(new THREE.Color(0x05060d), Math.max(atmo * 0.6, space * 0.9));
+      this.scene.fog.color.lerp(new THREE.Color(0x05060d), Math.max(atmo * 0.97, space * 0.97));
     }
     if (this.world?.roadGrid?.material?.uniforms) {
       this.world.roadGrid.material.uniforms.uFogDensity.value = this.scene.fog?.density || 0.0001;
