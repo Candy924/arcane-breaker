@@ -177,7 +177,7 @@ export class CityStreamer {
       if (!this.frustum.intersectsSphere(sphere)) continue;
       chunk.pinUntil = until;
       chunk.unloading = false;
-      for (const b of chunk.buildings) if (b.root) b.root.visible = true;
+      for (const b of chunk.buildings) if (b.root && !b.cut) b.root.visible = true;
       chunk.mid.visible = false;
       chunk.far.visible = false;
       chunk.midFade = 0;
@@ -399,7 +399,7 @@ export class CityStreamer {
     for (let i = 0; i < chunk.defs.length; i++) {
       if (dead?.has(i)) continue;
       const def = chunk.defs[i];
-      const b = this.loadBuilding(def, chunk.key);
+      const b = this.loadBuilding(def, chunk.key, i);
       if (b) chunk.buildings.push(b);
       else chunk.errorProxies.push(this.makeErrorProxy(def, chunk.key));
     }
@@ -407,9 +407,26 @@ export class CityStreamer {
     chunk.loading = false;
   }
 
+  onBuildingCut(b) {
+    if (!b || b._proxyHidden) return;
+    b._proxyHidden = true;
+    const chunk = this.chunks.get(b.streamChunk);
+    const i = b.streamIndex;
+    if (!chunk || !Number.isInteger(i)) return;
+    const def = chunk.defs[i];
+    if (!def) return;
+    dummy.position.set(def.x, 0, def.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.0001, 0.0001, 0.0001);
+    dummy.updateMatrix();
+    chunk.mid.setMatrixAt(i, dummy.matrix);
+    chunk.far.setMatrixAt(i, dummy.matrix);
+    chunk.mid.instanceMatrix.needsUpdate = true;
+    chunk.far.instanceMatrix.needsUpdate = true;
+  }
+
   unloadFullChunk(chunk) {
-    for (const b of chunk.buildings) this.city.removeBuilding(b);
-    for (const p of chunk.errorProxies) {
+    for (const b of chunk.buildings) this.city.removeBuilding(b);    for (const p of chunk.errorProxies) {
       this.scene.remove(p);
       p.geometry.dispose();
       p.material.dispose();
@@ -419,7 +436,7 @@ export class CityStreamer {
     chunk.fullLoaded = false;
   }
 
-  loadBuilding(def, chunkKey) {
+  loadBuilding(def, chunkKey, streamIndex) {
     for (let attempt = 0; attempt < 3; attempt++) {
       let b = null;
       try {
@@ -430,6 +447,7 @@ export class CityStreamer {
       if (b && hasMesh(b.root)) {
         b.streamed = true;
         b.streamChunk = chunkKey;
+        b.streamIndex = streamIndex;
         b.streamState = 'ok';
         b.streamAttempts = attempt;
         return b;
@@ -515,7 +533,12 @@ export class CityStreamer {
     const nearVisible = visible && (near || (pinned && chunk.fullLoaded));
     for (const b of chunk.buildings) {
       if (!b.root) continue;
-      b.root.visible = nearVisible;
+      if (b.cut) {
+        if (!b._proxyHidden) this.onBuildingCut(b);
+        b.root.visible = false;
+      } else {
+        b.root.visible = nearVisible;
+      }
     }
     for (const p of chunk.errorProxies) p.visible = nearVisible;
 

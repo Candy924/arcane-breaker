@@ -827,7 +827,7 @@ export class SpellSystem {
       const speed = 1100;
       const length = 620;
       const up = new THREE.Vector3(0, 1, 0);
-      this.city.beginCutBatch(30);
+      this.city.beginCutBatch(12);
       this.streamer?.pinVisibleFull(this.camera, length + 30, 3400);
       let arrivalIndex = 0;
       let visualBudget = q >= 2 ? 12 : q === 1 ? 8 : 4;
@@ -866,36 +866,11 @@ export class SpellSystem {
       });
       total += beam.cuts;
       this.schedule(length / speed + 0.04, () => {
-        let extra = 0;
-        let extraVisual = q >= 2 ? 10 : q === 1 ? 6 : 3;
-        for (const y of [9, 18, 28]) {
-          const breakUp = this.city.cutWithPlane({
-            normal: up,
-            point: new THREE.Vector3(anchor.x, y, anchor.z),
-            reach: 720,
-            camera: this.camera,
-            sharpness: 1,
-            dir: aim,
-            maxFragments: 1000,
-          });
-          extra += breakUp.cuts;
-          for (const c of breakUp.centers || []) {
-            if (extraVisual <= 0) break;
-            extraVisual--;
-            this.spawnCutFlash(c, aim, color.getHex(), 4);
-            if (q > 0) {
-              this.effects.spatialFissure(c, lineDir, up, 7, color.getHex(), 1.8);
-              this.effects.shards(c, color.getHex(), q >= 2 ? 3 : 1, 0.8);
-            }
-          }
-        }
         const proxyCount = this.damageProxyPlane(
           up, new THREE.Vector3(anchor.x, 2, anchor.z), 720, null, 900, 10, color.getHex(), aim
         );
-        extra += proxyCount;
-        if (extra > 0) {
-          this.registerDamage(extra, anchor);
-          const shown = total + extra;
+        if (proxyCount > 0) {
+          const shown = total + proxyCount;
           this.ui.setCastBlocks(shown);
           if (this.activeCast) this.activeCast.cuts = shown;
         }

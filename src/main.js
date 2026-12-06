@@ -28,7 +28,7 @@ const INITIAL_QUALITY = VALID_QUALITY(QUALITY)
   ? QUALITY
   : VALID_QUALITY(savedQuality)
     ? savedQuality
-    : IS_TOUCH ? 'low' : DESKTOP ? 'ultra' : 'medium';
+    : IS_TOUCH ? 'low' : DESKTOP ? 'high' : 'medium';
 const HIGH_QUALITY = INITIAL_QUALITY === 'high' || INITIAL_QUALITY === 'ultra';
 const ULTRA_QUALITY = INITIAL_QUALITY === 'ultra';
 const LOW_QUALITY = INITIAL_QUALITY === 'low';
@@ -108,6 +108,7 @@ async function boot() {
   city = new City(scene, effects, audio, physics, {
     onCut: (b) => {
       if (!state.ready) return;
+      streamer?.onBuildingCut?.(b);
       ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
       ui.updateStats(city.stats());
       updateSkillPanel();
