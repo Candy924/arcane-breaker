@@ -69,6 +69,46 @@ function gate(color, radius, tube) {
   return { group, mat, ring, inner };
 }
 
+function magmaTexture() {
+  const s = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = s;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1a0804';
+  ctx.fillRect(0, 0, s, s);
+  let seed = 911;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 90; i++) {
+    const x = rand() * s, y = rand() * s;
+    const r = 4 + rand() * 30;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,190,70,0.7)');
+    g.addColorStop(0.4, 'rgba(255,90,20,0.28)');
+    g.addColorStop(1, 'rgba(80,12,4,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,210,110,0.8)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 34; i++) {
+    let x = rand() * s, y = rand() * s;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let j = 0; j < 9; j++) {
+      x += (rand() - 0.5) * 48;
+      y += (rand() - 0.5) * 48;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 export class MoonGate {
   constructor({ scene, camera, player, atmosphere, progression, mission, ui, audio, effects }) {
     this.scene = scene;
@@ -307,23 +347,75 @@ export class MoonGate {
     group.position.copy(this.moonEarth.position);
     const matA = new THREE.MeshBasicMaterial({ map, fog: false, toneMapped: false, side: THREE.DoubleSide });
     const matB = matA.clone();
-    const left = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40, 0, Math.PI), matA);
-    const right = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 40, Math.PI, Math.PI), matB);
-    left.rotation.y = Math.PI;
-    group.add(left, right);
-    this.splitGroup = group;
-    this.splitLeft = left;
-    this.splitRight = right;
+    const top = new THREE.Group();
+    const bottom = new THREE.Group();
+    top.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 72, 44, 0, Math.PI * 2, 0, Math.PI / 2), matA));
+    bottom.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 72, 44, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), matB));
 
+    const magmaMap = magmaTexture();
+    magmaMap.repeat.set(2.5, 2.5);
+    const magmaMat = new THREE.MeshBasicMaterial({
+      map: magmaMap, color: 0xffffff, side: THREE.DoubleSide,
+      toneMapped: false, fog: false,
+    });
+    const capTop = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.995, 72), magmaMat);
+    capTop.rotation.x = Math.PI / 2;
+    top.add(capTop);
+    const capBottom = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.995, 72), magmaMat);
+    capBottom.rotation.x = -Math.PI / 2;
+    bottom.add(capBottom);
+
+    group.add(top, bottom);
+    this.splitGroup = group;
+    this.splitTop = top;
+    this.splitBottom = bottom;
+    this.magmaMap = magmaMap;
+
+    const rimMat = new THREE.MeshBasicMaterial({
+      color: 0xff8b3a, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+    });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.008, 8, 128), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    group.add(rim);
+    this.magmaRim = rim;
+
+    const slashMap = artTex(ART.ultimate);
+    slashMap.wrapS = THREE.RepeatWrapping;
+    slashMap.repeat.set(1.6, 1);
     const slash = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: artTex(ART.ultimate), color: 0xffffff, transparent: true,
+      map: slashMap, color: 0xffffff, transparent: true,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
     }));
-    slash.material.rotation = Math.PI / 2;
-    slash.scale.set(radius * 4.2, radius * 1.35, 1);
-    slash.position.z = 120;
+    slash.scale.set(radius * 0.2, radius * 1.7, 1);
+    slash.position.z = 140;
     group.add(slash);
     this.ultimateSlash = slash;
+
+    const blade = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: artTex(ART.ultimateBlade), color: 0xd8c7ff, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    }));
+    blade.material.rotation = 0.35;
+    blade.scale.set(radius * 2.6, radius * 2.6, 1);
+    blade.position.z = 220;
+    group.add(blade);
+    this.ultimateBlade = blade;
+
+    const pts = [];
+    for (let i = 0; i < 420; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = radius * (0.9 + Math.random() * 0.12);
+      pts.push(Math.cos(a) * r, (Math.random() - 0.5) * radius * 0.06, Math.sin(a) * r);
+    }
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const lava = new THREE.Points(pg, new THREE.PointsMaterial({
+      color: 0xff7a28, size: 7, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+    }));
+    group.add(lava);
+    this.lavaPoints = lava;
 
     this.moonGroup.add(group);
     this.moonEarth.visible = false;
@@ -331,16 +423,16 @@ export class MoonGate {
     this.audio?.impact?.(0.9);
     this.audio?.skillUnlock?.();
     this.effects?.shake?.add?.(0.9);
-    this.ui.toast('終焉 · 裂界', '地球已被劈成兩半');
+    this.ui.toast('終焉 · 裂界', '地球已被劈成兩半，岩漿核心外露');
     if (this.moonTask) this.moonTask.textContent = '地球已被劈開';
     const banner = document.getElementById('unlock-banner');
     if (banner) {
       const b = banner.querySelector('b');
       const spans = banner.querySelectorAll('span');
       if (b) b.textContent = '地球 · 已裂開';
-      if (spans[spans.length - 1]) spans[spans.length - 1].textContent = '終焉 · 裂界';
+      if (spans[spans.length - 1]) spans[spans.length - 1].textContent = '終焉 · 裂界 · 岩漿核心';
       banner.classList.remove('hidden');
-      setTimeout(() => banner.classList.add('hidden'), 5000);
+      setTimeout(() => banner.classList.add('hidden'), 5200);
     }
     return true;
   }
@@ -352,22 +444,35 @@ export class MoonGate {
       if (this.earthSplit) {
         this.splitTime += dt;
         const t = Math.min(1, this.splitTime / 2.8);
-        const off = t * t * 2600;
-        if (this.splitLeft) {
-          this.splitLeft.position.x = -off;
-          this.splitLeft.position.y = off * 0.12;
-          this.splitLeft.rotation.z = -t * 0.09;
+        const open = Math.min(1, this.splitTime / 2.2);
+        const off = open * open * 2600;
+        if (this.splitTop) {
+          this.splitTop.position.y = off;
+          this.splitTop.rotation.z = -open * 0.07;
         }
-        if (this.splitRight) {
-          this.splitRight.position.x = off;
-          this.splitRight.position.y = -off * 0.12;
-          this.splitRight.rotation.z = t * 0.09;
+        if (this.splitBottom) {
+          this.splitBottom.position.y = -off;
+          this.splitBottom.rotation.z = open * 0.07;
         }
+        const strike = Math.min(1, this.splitTime / 0.55);
         if (this.ultimateSlash) {
-          this.ultimateSlash.material.opacity = Math.max(0, 1 - this.splitTime / 3.4);
-          const s = 1 + this.splitTime * 0.16;
-          this.ultimateSlash.scale.set(2000 * 4.2 * s, 2000 * 1.35 * s, 1);
+          const s = 0.18 + strike * 0.82;
+          this.ultimateSlash.scale.set(2000 * 7 * s, 2000 * 1.7 * s, 1);
+          this.ultimateSlash.material.opacity = Math.max(0, 1 - this.splitTime / 3.6);
+          this.ultimateSlash.material.map.offset.x -= dt * 0.22;
         }
+        if (this.ultimateBlade) {
+          this.ultimateBlade.material.opacity = Math.max(0, strike * 0.9 - this.splitTime * 0.22);
+          this.ultimateBlade.material.rotation = 0.35 + this.splitTime * 0.18;
+          const bs = 2000 * 2.6 * (0.65 + strike * 0.35);
+          this.ultimateBlade.scale.set(bs, bs, 1);
+        }
+        if (this.magmaMap) {
+          this.magmaMap.offset.x += dt * 0.035;
+          this.magmaMap.offset.y -= dt * 0.02;
+        }
+        if (this.magmaRim) this.magmaRim.material.opacity = 0.55 + Math.sin(this.splitTime * 8) * 0.25;
+        if (this.lavaPoints) this.lavaPoints.rotation.y += dt * 0.08;
       }
       this.crystalGroup.rotation.y += dt * 0.15;
       if (this.moonObjective && !this.crystalFound) {
