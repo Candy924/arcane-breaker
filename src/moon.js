@@ -256,6 +256,7 @@ export class MoonGate {
     for (const gate of this.gates) gate.group.visible = false;
     this.moonGroup.visible = true;
     this.player.pos.set(0, 0, -6000);
+    this.player.worldLimit = 30000;
     this.player.vel.set(0, 0, 0);
     this.player.yaw = 0;
     this.player.pitch = 0.22;

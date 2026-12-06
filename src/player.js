@@ -54,6 +54,7 @@ export class Player {
     this.stepDist = 0;
     this.wasGrounded = true;
     this.speedScale = 1;
+    this.worldLimit = 5000;
     this.flightUnlocked = false;
     this.flightEnergy = 0;
     this.flightMax = 100;
@@ -440,9 +441,9 @@ export class Player {
       this.grounded = false;
     }
     const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > 5000) {
-      this.pos.x *= 5000 / r;
-      this.pos.z *= 5000 / r;
+    if (r > this.worldLimit) {
+      this.pos.x *= this.worldLimit / r;
+      this.pos.z *= this.worldLimit / r;
     }
 
     const horiz = Math.hypot(this.vel.x, this.vel.z);
