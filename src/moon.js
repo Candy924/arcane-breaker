@@ -130,13 +130,13 @@ export class MoonGate {
 
     const moonMap = artTex(ART.moon);
     moonMap.wrapS = moonMap.wrapT = THREE.RepeatWrapping;
-    moonMap.repeat.set(24, 24);
+    moonMap.repeat.set(96, 96);
     moonMap.anisotropy = 8;
     const groundGeo = new THREE.PlaneGeometry(60000, 60000, 1, 1);
     groundGeo.rotateX(-Math.PI / 2);
     const moon = new THREE.Mesh(
       groundGeo,
-      new THREE.MeshStandardMaterial({ map: moonMap, roughness: 1, metalness: 0, color: 0xb1b0aa })
+      new THREE.MeshStandardMaterial({ map: moonMap, roughness: 1, metalness: 0, color: 0xa8a8a2 })
     );
     moon.position.set(0, 0, 0);
     moon.receiveShadow = true;
@@ -172,6 +172,19 @@ export class MoonGate {
       rim.rotation.x = Math.PI / 2;
       rim.position.set(Math.cos(a) * r, 0.2, Math.sin(a) * r);
       this.moonGroup.add(rim);
+    }
+
+    const craterMat = new THREE.MeshBasicMaterial({
+      color: 0x4b4b47, transparent: true, opacity: 0.26, depthWrite: false, fog: true,
+    });
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 15 + Math.random() * 4200;
+      const rad = 3 + Math.random() * 46;
+      const crater = new THREE.Mesh(new THREE.CircleGeometry(rad, 24), craterMat);
+      crater.rotation.x = -Math.PI / 2;
+      crater.position.set(Math.cos(a) * r, 0.04, Math.sin(a) * r);
+      this.moonGroup.add(crater);
     }
 
     const crystalMat = new THREE.MeshStandardMaterial({
