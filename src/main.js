@@ -211,15 +211,7 @@ async function boot() {
 
 function setupEvents() {
   document.getElementById('start-btn').addEventListener('click', () => startGame(false));
-  document.getElementById('resume-btn').addEventListener('click', async () => {
-    ui.setPaused(false);
-    state.paused = false;
-    audio.click();
-    if (!AUTO) {
-      const ok = await player.requestLock();
-      if (!ok) ui.toast('滑鼠未鎖定', '點擊畫面重試；或按住右鍵轉視角');
-    }
-  });
+  document.getElementById('resume-btn').addEventListener('click', () => resumeGame());
   document.getElementById('menu-btn').addEventListener('click', returnToMenu);
 
   document.addEventListener('pointerlockerror', () => {
@@ -230,6 +222,12 @@ function setupEvents() {
   window.addEventListener('resize', resize);
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && state.started) {
+      e.preventDefault();
+      if (state.paused) resumeGame();
+      else pauseGame();
+      return;
+    }
     if (e.code === 'KeyR' && state.started) {
       resetWorld();
     }
@@ -275,7 +273,19 @@ function pauseGame() {
   if (!state.started || state.paused) return;
   state.paused = true;
   player.cancelDraw();
+  player.releaseLock();
   ui.setPaused(true);
+}
+
+async function resumeGame() {
+  if (!state.started) return;
+  ui.setPaused(false);
+  state.paused = false;
+  audio.click();
+  if (!AUTO && !player.isTouch) {
+    const ok = await player.requestLock();
+    if (!ok) ui.toast('滑鼠未鎖定', '點擊畫面重試；或按住右鍵轉視角');
+  }
 }
 
 function handleCast(points, screenPoint = null) {

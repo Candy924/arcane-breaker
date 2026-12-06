@@ -1,16 +1,19 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, session } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { URL } = require('node:url');
 
 const HOST = '127.0.0.1';
 const PORT = 47321;
 const ROOT = app.isPackaged ? app.getAppPath() : path.join(__dirname, '..');
-const INDEX = path.join(ROOT, 'index.html');
 const ICON = path.join(ROOT, 'build', 'icon.png');
+const HOT_BASE = 'https://candy924.github.io/arcane-breaker/';
+const HOT_MANIFEST = `${HOT_BASE}desktop-manifest.json`;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -33,6 +36,137 @@ const MIME = {
 
 let server = null;
 let mainWindow = null;
+let hotFiles = new Set();
+let hotVersion = null;
+
+function cacheRoot() {
+  return path.join(app.getPath('userData'), 'web-cache');
+}
+
+function cacheManifest() {
+  return path.join(cacheRoot(), 'current.json');
+}
+
+function logHot(message) {
+  try {
+    const line = `${new Date().toISOString()} ${message}\n`;
+    fs.appendFileSync(path.join(app.getPath('userData'), 'hot-update.log'), line);
+  } catch { /* ignore */ }
+}
+
+function safeRelative(rel) {
+  if (!rel || rel.includes('..') || rel.includes('\\') || rel.startsWith('/')) return false;
+  if (rel === 'index.html' || rel === 'styles.css' || rel === 'version.json') return true;
+  return /^(src|vendor)\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.js$/.test(rel);
+}
+
+function validateManifest(manifest) {
+  if (!manifest || typeof manifest !== 'object' || !manifest.version || !manifest.files) return false;
+  const entries = Object.entries(manifest.files);
+  if (!entries.length || entries.length > 160) return false;
+  let total = 0;
+  for (const [rel, meta] of entries) {
+    if (!safeRelative(rel) || !meta || !Number.isFinite(meta.size) || meta.size > 8 * 1024 * 1024) return false;
+    if (typeof meta.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(meta.sha256)) return false;
+    total += meta.size;
+  }
+  if (total > 48 * 1024 * 1024) return false;
+  return !!manifest.files['index.html'];
+}
+
+function activeCache() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(cacheManifest(), 'utf8'));
+    if (!validateManifest(manifest)) return null;
+    if (!fs.existsSync(path.join(cacheRoot(), 'index.html'))) return null;
+    return manifest;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTimeout(url, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      cache: 'no-store',
+      redirect: 'follow',
+      headers: { 'User-Agent': 'ARCANE-BREAKER-Desktop-HotUpdate' },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchManifest() {
+  const response = await fetchTimeout(HOT_MANIFEST, 1800);
+  const manifest = await response.json();
+  if (!validateManifest(manifest)) throw new Error('invalid manifest');
+  return manifest;
+}
+
+async function hotUpdate() {
+  const cached = activeCache();
+  if (cached) {
+    hotFiles = new Set(Object.keys(cached.files));
+    hotVersion = String(cached.version);
+  }
+
+  let remote;
+  try {
+    remote = await fetchManifest();
+  } catch (err) {
+    logHot(`manifest unavailable: ${err.message}`);
+    return;
+  }
+
+  const remoteVersion = String(remote.version);
+  if (hotVersion && Number.isFinite(Number(remoteVersion)) && Number.isFinite(Number(hotVersion))
+      && Number(remoteVersion) <= Number(hotVersion)) {
+    return;
+  }
+  if (hotVersion === remoteVersion) return;
+
+  const staging = path.join(app.getPath('userData'), 'web-cache-next');
+  try {
+    await fsp.rm(staging, { recursive: true, force: true });
+    await fsp.mkdir(staging, { recursive: true });
+    const old = cached;
+    let fetched = 0;
+    for (const [rel, meta] of Object.entries(remote.files)) {
+      const dest = path.join(staging, rel);
+      await fsp.mkdir(path.dirname(dest), { recursive: true });
+      const oldFile = old && old.files?.[rel]?.sha256 === meta.sha256
+        ? path.join(cacheRoot(), rel)
+        : null;
+      if (oldFile && fs.existsSync(oldFile)) {
+        await fsp.copyFile(oldFile, dest);
+        continue;
+      }
+      const response = await fetchTimeout(`${HOT_BASE}${rel}`, 7000);
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length !== meta.size) throw new Error(`${rel}: size mismatch`);
+      const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+      if (hash !== meta.sha256) throw new Error(`${rel}: hash mismatch`);
+      await fsp.writeFile(dest, buffer);
+      fetched++;
+    }
+    if (!fs.existsSync(path.join(staging, 'index.html'))) throw new Error('missing index');
+    await fsp.writeFile(path.join(staging, 'current.json'), JSON.stringify(remote), 'utf8');
+    await fsp.rm(cacheRoot(), { recursive: true, force: true });
+    await fsp.rename(staging, cacheRoot());
+    hotFiles = new Set(Object.keys(remote.files));
+    hotVersion = remoteVersion;
+    logHot(`updated to ${remoteVersion}; downloaded ${fetched} files`);
+  } catch (err) {
+    logHot(`update failed: ${err.message}`);
+    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 function serveFile(req, res) {
   let pathname;
@@ -43,11 +177,15 @@ function serveFile(req, res) {
     return;
   }
   if (pathname === '/') pathname = '/index.html';
-  const file = path.resolve(ROOT, pathname.replace(/^\/+/, ''));
-  const rel = path.relative(ROOT, file);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+  const rel = pathname.replace(/^\/+/, '');
+  if (!safeRelative(rel)) {
     res.writeHead(403).end('Forbidden');
     return;
+  }
+  let file = path.resolve(ROOT, rel);
+  if (hotFiles.has(rel)) {
+    const cached = path.join(cacheRoot(), rel);
+    if (fs.existsSync(cached)) file = cached;
   }
   fs.readFile(file, (err, data) => {
     if (err) {
@@ -150,12 +288,19 @@ if (!gotLock) {
     app.setAppUserModelId('com.candy924.arcanebreaker');
 
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-      const allowed = permission === 'media' || permission === 'fullscreen';
-      callback(allowed);
+      const p = String(permission).toLowerCase();
+      callback(p === 'media' || p === 'fullscreen' || p === 'pointerlock');
     });
-    session.defaultSession.setPermissionCheckHandler((wc, permission) => (
-      permission === 'media' || permission === 'fullscreen'
-    ));
+    session.defaultSession.setPermissionCheckHandler((wc, permission) => {
+      const p = String(permission).toLowerCase();
+      return p === 'media' || p === 'fullscreen' || p === 'pointerlock';
+    });
+
+    try {
+      await hotUpdate();
+    } catch (err) {
+      logHot(`hot update crashed: ${err.message}`);
+    }
 
     let url;
     try {

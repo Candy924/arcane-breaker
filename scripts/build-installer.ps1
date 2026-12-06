@@ -17,8 +17,8 @@ if (-not $rcedit) {
 if ($rcedit) {
   & $rcedit $exe `
     --set-icon "$root\build\icon.ico" `
-    --set-file-version '1.6.0' `
-    --set-product-version '1.6.0' `
+    --set-file-version '1.7.0' `
+    --set-product-version '1.7.0' `
     --set-version-string 'ProductName' 'ARCANE BREAKER' `
     --set-version-string 'FileDescription' 'ARCANE BREAKER' `
     --set-version-string 'CompanyName' 'Candy924' `
@@ -40,12 +40,12 @@ if (-not $makensis) { throw 'makensis.exe not found. Install NSIS or set MAKENSI
 & $makensis /V3 "$root\desktop\installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
-$installer = "$root\release\ARCANE-BREAKER-Setup-1.6.0.exe"
+$installer = "$root\release\ARCANE-BREAKER-Setup-1.7.0.exe"
 if (-not (Test-Path $installer)) { throw "Installer was not created: $installer" }
 
 # NSIS 3.04 can fail to open its own archive from a non-ASCII path.
 # Copy the installer to Downloads so it can be launched directly.
-$portableOut = Join-Path $env:USERPROFILE 'Downloads\ARCANE-BREAKER-Setup-1.6.0.exe'
+$portableOut = Join-Path $env:USERPROFILE 'Downloads\ARCANE-BREAKER-Setup-1.7.0.exe'
 Copy-Item $installer $portableOut -Force
 Write-Host "Installer ready: $installer"
 Write-Host "Runnable copy:   $portableOut"

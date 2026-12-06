@@ -3,7 +3,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "ARCANE BREAKER"
-!define APP_VERSION "1.6.0"
+!define APP_VERSION "1.7.0"
 !define APP_EXE "ARCANE BREAKER.exe"
 !define APP_ID "ARCANE BREAKER"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"

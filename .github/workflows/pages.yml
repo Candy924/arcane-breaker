@@ -30,6 +30,9 @@ jobs:
             "${GITHUB_RUN_NUMBER}" "${GITHUB_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > version.json
           cat version.json
 
+      - name: Build desktop hot-update manifest
+        run: node .github/scripts/desktop-manifest.mjs
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

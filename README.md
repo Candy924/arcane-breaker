@@ -1,4 +1,4 @@
-# 魔法破壞者 · ARCANE BREAKER v1.6.0
+# 魔法破壞者 · ARCANE BREAKER v1.7.0
 
 一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
 
@@ -97,15 +97,15 @@
 
 ## Windows 桌面極致
 
-下載：[GitHub Releases · v1.6.0](https://github.com/Candy924/arcane-breaker/releases/tag/v1.6.0)
+下載：[GitHub Releases · v1.7.0](https://github.com/Candy924/arcane-breaker/releases/tag/v1.7.0)
 
-- `ARCANE-BREAKER-Setup-1.6.0.exe`：Windows x64 安裝檔
-- `ARCANE-BREAKER-Portable-1.6.0.zip`：免安裝版
+- `ARCANE-BREAKER-Setup-1.7.0.exe`：Windows x64 安裝檔
+- `ARCANE-BREAKER-Portable-1.7.0.zip`：免安裝版
 
 安裝檔：
 
 ```text
-release/ARCANE-BREAKER-Setup-1.6.0.exe
+release/ARCANE-BREAKER-Setup-1.7.0.exe
 ```
 
 下載後請先複製到 `Downloads` 或其他不含中文的路徑再執行；NSIS 3.04 從含中文的路徑啟動時可能無法讀取自身壓縮檔。
@@ -127,12 +127,24 @@ release/ARCANE-BREAKER-Setup-1.6.0.exe
 - 完整爆炸、碎片、裂隙與刀光粒子上限。
 - 桌面版預設啟用；瀏覽器版不會顯示此選項。
 
+### 桌面熱更新
+
+- 每次啟動會讀取 `https://candy924.github.io/arcane-breaker/desktop-manifest.json`。
+- 只下載有變動的 `index.html`、`styles.css`、`version.json`、`src/`、`vendor/` 檔案。
+- 每個檔案用 SHA-256 驗證，失敗就保留上一版。
+- 更新後寫入 `%APPDATA%\ARCANE BREAKER\web-cache`，下次啟動直接載入。
+- 沒有網路或下載失敗時，自動使用安裝包內的內建版本。
+- 熱更新只更新遊戲內容；Electron 主程式、桌面殼層變更仍需重新安裝。
+- 更新紀錄：`%APPDATA%\ARCANE BREAKER\hot-update.log`
+
 ### 滑鼠鎖定
 
 - 點擊「進入世界」會嘗試鎖定滑鼠。
-- 若 Windows / 遠端桌面拒絕 pointer lock，不會再卡在暫停選單。
+- 已允許 Electron 的 `pointerLock` 權限。
+- 若 Windows / 遠端桌面拒絕 pointer lock，不會卡在暫停選單。
 - 鎖定失敗時仍可直接遊玩：**按住滑鼠右鍵拖曳轉視角**。
 - 點擊遊戲畫面可再次嘗試鎖定。
+- `Esc` 可暫停；再按一次 `Esc` 繼續。
 
 安裝檔目前沒有程式碼簽章，Windows SmartScreen 可能顯示「Windows 已保護您的電腦」；選擇「更多資訊 → 仍要執行」即可。
 
@@ -326,7 +338,7 @@ magic-openworld/
 
 ---
 
-## 效能（v1.6.0）
+## 效能（v1.7.0）
 
 瀏覽器預設中型畫質；桌面版預設 **極致**。想要網頁即時陰影可加 `?quality=high`。
 
