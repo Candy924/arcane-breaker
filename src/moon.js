@@ -175,16 +175,37 @@ export class MoonGate {
     }
 
     const craterMat = new THREE.MeshBasicMaterial({
-      color: 0x4b4b47, transparent: true, opacity: 0.26, depthWrite: false, fog: true,
+      color: 0x3e3e3a, transparent: true, opacity: 0.42, depthWrite: false, fog: true,
     });
-    for (let i = 0; i < 120; i++) {
-      const a = (i / 120) * Math.PI * 2 + Math.random() * 0.4;
+    const ejectaMat = new THREE.MeshBasicMaterial({
+      color: 0xd2d0c6, transparent: true, opacity: 0.2, depthWrite: false, fog: true,
+    });
+    const makeCrater = (x, z, rad) => {
+      const dish = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), craterMat);
+      dish.rotation.x = -Math.PI / 2;
+      dish.position.set(x, 0.05, z);
+      this.moonGroup.add(dish);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, Math.max(1.4, rad * 0.055), 6, 48), rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(x, 0.5, z);
+      this.moonGroup.add(rim);
+      const ejecta = new THREE.Mesh(new THREE.RingGeometry(rad * 0.94, rad * 1.22, 48), ejectaMat);
+      ejecta.rotation.x = -Math.PI / 2;
+      ejecta.position.set(x, 0.07, z);
+      this.moonGroup.add(ejecta);
+    };
+    makeCrater(0, -330, 120);
+    makeCrater(-520, -820, 78);
+    makeCrater(640, -1280, 150);
+    makeCrater(-1400, -2600, 240);
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2 + Math.random() * 0.4;
       const r = 15 + Math.random() * 4200;
       const rad = 3 + Math.random() * 46;
-      const crater = new THREE.Mesh(new THREE.CircleGeometry(rad, 24), craterMat);
-      crater.rotation.x = -Math.PI / 2;
-      crater.position.set(Math.cos(a) * r, 0.04, Math.sin(a) * r);
-      this.moonGroup.add(crater);
+      const dish = new THREE.Mesh(new THREE.CircleGeometry(rad, 20), craterMat);
+      dish.rotation.x = -Math.PI / 2;
+      dish.position.set(Math.cos(a) * r, 0.05, Math.sin(a) * r);
+      this.moonGroup.add(dish);
     }
 
     const crystalMat = new THREE.MeshStandardMaterial({
