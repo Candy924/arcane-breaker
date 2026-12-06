@@ -1,4 +1,4 @@
-# 魔法破壞者 · ARCANE BREAKER v1.5.2
+# 魔法破壞者 · ARCANE BREAKER v1.5.3
 
 一個可直接在瀏覽器玩的 **3D 開放世界單刀切割原型**。
 
@@ -94,6 +94,39 @@
 ![平板觸控](screenshots/tablet_cut.png)
 
 ---
+
+## Windows 桌面版
+
+安裝檔：
+
+```text
+release/ARCANE-BREAKER-Setup-1.5.3.exe
+```
+
+下載後請先複製到 `Downloads` 或其他不含中文的路徑再執行；NSIS 3.04 從含中文的路徑啟動時可能無法讀取自身壓縮檔。
+
+- 免管理員權限，安裝到目前使用者。
+- 預設位置：`%LOCALAPPDATA%\Programs\ARCANE BREAKER`
+- 建立桌面與開始功能表捷徑。
+- 內建本機靜態伺服器，遊戲完全離線執行。
+- 存檔、畫質、解析度與按鍵設定保存在 `%APPDATA%\ARCANE BREAKER`。
+- `F11` 切換全螢幕，`F12` 開發者工具。
+- 解除安裝可從「設定 → 應用程式」或開始功能表。
+
+安裝檔目前沒有程式碼簽章，Windows SmartScreen 可能顯示「Windows 已保護您的電腦」；選擇「更多資訊 → 仍要執行」即可。
+
+重新建置：
+
+```bash
+pnpm install
+pnpm run dist
+```
+
+`pnpm run pack` 只產生 `release/win-unpacked`，`pnpm run dist` 會重新打包並編譯 NSIS 安裝檔。
+
+桌面外殼位於 `electron/main.cjs`，NSIS 腳本位於 `desktop/installer.nsi`。
+
+![Windows 桌面版啟動畫面](screenshots/desktop.png)
 
 ## 雲端部署與更新
 
@@ -272,7 +305,7 @@ magic-openworld/
 
 ---
 
-## 效能（v1.5.2）
+## 效能（v1.5.3）
 
 預設是 **效能模式**；想要即時陰影可加 `?quality=high`。
 

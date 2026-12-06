@@ -1,0 +1,41 @@
+appId: com.candy924.arcanebreaker
+productName: ARCANE BREAKER
+copyright: Copyright © 2026 Candy924
+asar: true
+compression: maximum
+npmRebuild: false
+directories:
+  output: release
+  buildResources: build
+files:
+  - index.html
+  - styles.css
+  - version.json
+  - src/**/*
+  - vendor/**/*
+  - electron/**/*
+  - package.json
+  - build/icon.png
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  executableName: ARCANE BREAKER
+  artifactName: ARCANE-BREAKER-Setup-${version}.${ext}
+  verifyUpdateCodeSignature: false
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ARCANE BREAKER
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
