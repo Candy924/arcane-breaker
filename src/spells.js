@@ -627,6 +627,40 @@ export class SpellSystem {
       radius: 48,
       maxFragments: 90,
     });
+    let totalCuts = result.cuts;
+    for (const y of [12, 22]) {
+      const upper = this.city.cutWithPlane({
+        normal: new THREE.Vector3(0, 1, 0),
+        point: new THREE.Vector3(anchor.x, y, anchor.z),
+        reach: 160,
+        camera: this.camera,
+        sharpness: 1,
+        dir: new THREE.Vector3(anchor.x - origin.x, 0, anchor.z - origin.z).normalize(),
+        center: anchor,
+        radius: 48,
+        maxFragments: 70,
+      });
+      totalCuts += upper.cuts;
+      for (const c of upper.centers || []) {
+        if (q > 0) this.effects.shards(c, 0x9a7cff, q === 2 ? 3 : 1, 1.0);
+      }
+    }
+    const splitVertical = this.city.cutWithPlane({
+      normal: new THREE.Vector3(1, 0, 0),
+      point: new THREE.Vector3(anchor.x, 2, anchor.z),
+      reach: 160,
+      camera: this.camera,
+      sharpness: 1,
+      dir: new THREE.Vector3(0, 0, 1),
+      center: anchor,
+      radius: 48,
+      maxFragments: 70,
+    });
+    totalCuts += splitVertical.cuts;
+    for (const c of splitVertical.centers || []) {
+      if (q > 0) this.effects.shards(c, 0x9a7cff, q === 2 ? 3 : 1, 1.0);
+    }
+    result.cuts = totalCuts;
     this.registerDamage(result.cuts, anchor);
     this._riftCuts = result.cuts;
     this.ui.setCastBlocks(result.cuts);
@@ -756,12 +790,10 @@ export class SpellSystem {
         camera: this.camera,
         sharpness: 1,
         dir: aim,
-        center: anchor,
-        radius: 70,
         maxFragments: 700,
         arrivalSpeed: speed,
         deferBurst: true,
-        corridor: { origin: origin.clone(), dir: lineDir, width: 26, length },
+        corridor: { origin: origin.clone(), dir: lineDir, width: 44, length },
         onArrive: (info) => {
           if (!info?.center) return;
           const c = info.center;
@@ -792,6 +824,35 @@ export class SpellSystem {
           const b = origin.clone().addScaledVector(lineDir, length); b.y = 2;
           this.effects.shockwave(a, up, color.getHex(), q === 2 ? 3.4 : 2.4, 0.38, 0.12);
           this.effects.shockwave(b, up, color.getHex(), q === 2 ? 4.6 : 3.2, 0.45, 0.1);
+        }
+      });
+      this.schedule(length / speed + 0.04, () => {
+        let extra = 0;
+        for (const y of [9, 18, 28]) {
+          const breakUp = this.city.cutWithPlane({
+            normal: up,
+            point: new THREE.Vector3(anchor.x, y, anchor.z),
+            reach: 700,
+            camera: this.camera,
+            sharpness: 1,
+            dir: aim,
+            maxFragments: 400,
+            corridor: { origin: origin.clone(), dir: lineDir, width: 44, length },
+          });
+          extra += breakUp.cuts;
+          for (const c of breakUp.centers || []) {
+            this.spawnCutFlash(c, aim, color.getHex(), 4);
+            if (q > 0) {
+              this.effects.spatialFissure(c, lineDir, up, 7, color.getHex(), 1.8);
+              this.effects.shards(c, color.getHex(), q === 2 ? 3 : 1, 0.8);
+            }
+          }
+        }
+        if (extra > 0) {
+          this.registerDamage(extra, anchor);
+          const shown = total + extra;
+          this.ui.setCastBlocks(shown);
+          if (this.activeCast) this.activeCast.cuts = shown;
         }
       });
       this.effects.shake.trauma = Math.min(this.effects.shake.trauma, 0.38);
