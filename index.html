@@ -24,6 +24,21 @@
         </div>
       </header>
 
+      <div id="mission-hud" class="mission-hud">
+        <span class="crystal-glyph">◆</span>
+        <b id="crystal-count">0</b>
+        <span class="mission-chip" id="meta-damage">傷害 Lv1</span>
+        <span class="mission-chip" id="meta-flight">飛行 未解鎖</span>
+        <span class="mission-chip" id="meta-tower">升空塔 需傷害 Lv3</span>
+        <button id="upgrade-open" type="button">升級 <kbd>U</kbd></button>
+      </div>
+
+      <div id="flight-energy-hud" class="flight-energy-hud hidden">
+        <span>飛行能量</span>
+        <div class="energy-track"><i id="flight-energy-bar"></i></div>
+        <b id="flight-energy-text">0 / 100</b>
+      </div>
+
       <section class="objective panel">
         <span class="eyebrow">OPEN WORLD · 破壞試煉</span>
         <h2>讓舊城記住你的名字</h2>
@@ -94,6 +109,8 @@
         <span><kbd>W A S D</kbd> 移動</span>
         <span><kbd>SHIFT</kbd> 疾走</span>
         <span><kbd>SPACE</kbd> 跳躍</span>
+        <span><kbd>F</kbd> 飛行上升</span>
+        <span><kbd>U</kbd> 空間升級</span>
         <span><kbd>按住左鍵</kbd> 繪咒</span>
         <span><kbd>ESC</kbd> 選單</span>
         <span><kbd>M</kbd> 靜音</span>
@@ -185,6 +202,7 @@
         <p>點擊畫面繼續詠唱。你的破壞進度會被保留。</p>
         <div class="pause-actions">
           <button id="resume-btn" type="button">繼續世界 <i>→</i></button>
+          <button id="upgrade-btn" type="button" class="ghost">空間升級 <kbd>U</kbd></button>
           <button id="menu-btn" type="button" class="ghost">回到主畫面</button>
         </div>
         <div class="pause-settings">
@@ -222,6 +240,55 @@
         </div>
       </div>
     </section>
+
+    <section id="upgrade" class="overlay upgrade hidden">
+      <div class="upgrade-card panel">
+        <header class="upgrade-head">
+          <div>
+            <span class="eyebrow">SPATIAL UPGRADE · 空間升級</span>
+            <h2>消耗空間能量水晶</h2>
+          </div>
+          <button id="upgrade-close" type="button" aria-label="關閉">✕</button>
+        </header>
+        <p class="upgrade-crystal-line">空間能量水晶 <b id="upgrade-crystals">0</b></p>
+        <div class="upgrade-list">
+          <article id="up-damage" class="upgrade-row">
+            <div>
+              <h3>斬擊傷害</h3>
+              <p>提高破壞效率；Lv3 可擊碎升空塔。</p>
+              <span class="up-level">Lv1 / 5</span>
+              <span class="up-cost">需要 40 水晶</span>
+            </div>
+            <button type="button" data-upgrade="damage">升級</button>
+          </article>
+          <article id="up-energy" class="upgrade-row locked">
+            <div>
+              <h3>飛行能量上限</h3>
+              <p>解鎖飛行後生效；提高飛行能量上限。</p>
+              <span class="up-level">Lv0 / 5</span>
+              <span class="up-cost">飛行未解鎖</span>
+            </div>
+            <button type="button" data-upgrade="energy">未解鎖</button>
+          </article>
+          <article id="up-speed" class="upgrade-row">
+            <div>
+              <h3>移動速度</h3>
+              <p>地面與飛行移動速度提升。</p>
+              <span class="up-level">Lv1 / 5</span>
+              <span class="up-cost">需要 30 水晶</span>
+            </div>
+            <button type="button" data-upgrade="speed">升級</button>
+          </article>
+        </div>
+        <footer class="upgrade-foot">擊碎升空塔需要斬擊傷害 Lv3。</footer>
+      </div>
+    </section>
+
+    <div id="unlock-banner" class="unlock-banner hidden">
+      <span>SPATIAL FLIGHT</span>
+      <b>已解鎖空間飛行</b>
+      <span>按住 F 向上推進 · 消耗飛行能量</span>
+    </div>
 
     <div id="loading" class="loading">
       <div class="loading-sigil">✦</div>

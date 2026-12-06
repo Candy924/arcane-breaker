@@ -17,6 +17,7 @@ export class Player {
     this.onJump = callbacks.onJump || (() => {});
     this.onLand = callbacks.onLand || (() => {});
     this.onPause = callbacks.onPause || (() => {});
+    this.onFlightState = callbacks.onFlightState || (() => {});
 
     this.isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
     this.touchMove = { x: 0, y: 0 };
@@ -52,6 +53,12 @@ export class Player {
     this.speedNow = 0;
     this.stepDist = 0;
     this.wasGrounded = true;
+    this.speedScale = 1;
+    this.flightUnlocked = false;
+    this.flightEnergy = 0;
+    this.flightMax = 100;
+    this.flying = false;
+    this.flightDepleted = false;
 
     this._bind();
     if (this.isTouch) this._bindTouchUI();
@@ -62,7 +69,7 @@ export class Player {
   _bind() {
     this._onKeyDown = (e) => {
       const k = e.code;
-      if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(k)) e.preventDefault();
+      if (['Space', 'KeyF', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(k)) e.preventDefault();
       this.keys.add(k);
       if (e.repeat) return;
       if (k === 'Space') this.jumpBuffer = 0.14;
@@ -346,8 +353,9 @@ export class Player {
     if (!this.enabled) { this.snapCamera(); return; }
     if (paused) { this.snapCamera(); return; }
 
-    const speed = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.6 : 5.1;
-    this.sprinting = speed > 6;
+    const baseSpeed = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 8.6 : 5.1;
+    const speed = baseSpeed * this.speedScale;
+    this.sprinting = baseSpeed > 6;
     let ix = 0, iz = 0;
     if (this.keys.has('KeyW')) iz += 1;
     if (this.keys.has('KeyS')) iz -= 1;
@@ -358,7 +366,7 @@ export class Player {
       iz += this.touchMove.y;
     }
     const touchMag = Math.hypot(this.touchMove.x, this.touchMove.y);
-    const moveSpeed = this.isTouch && touchMag > 0.86 ? 8.0 : speed;
+    const moveSpeed = (this.isTouch && touchMag > 0.86 ? 8.0 : speed) * (this.isTouch ? this.speedScale : 1);
     this.sprinting = moveSpeed > 6;
     const len = Math.hypot(ix, iz) || 1;
     ix /= len; iz /= len;
@@ -380,7 +388,22 @@ export class Player {
       this.jumpBuffer = 0;
       this.onJump();
     }
-    this.vel.y -= 22 * dt;
+
+    const wantsFly = this.flightUnlocked && this.keys.has('KeyF');
+    if (this.grounded) this.flightDepleted = false;
+    if (wantsFly && !this.flightDepleted && this.flightEnergy > 0.01) {
+      this.flying = true;
+      this.flightEnergy = Math.max(0, this.flightEnergy - 18 * dt);
+      if (this.flightEnergy <= 0.01) this.flightDepleted = true;
+      this.vel.y += (8.2 - this.vel.y) * Math.min(1, 6 * dt);
+      this.grounded = false;
+      this.jumpBuffer = 0;
+    } else {
+      this.flying = false;
+      this.vel.y -= 22 * dt;
+      if (this.grounded) this.flightEnergy = Math.min(this.flightMax, this.flightEnergy + 15 * dt);
+    }
+    this.onFlightState(this.flightEnergy, this.flightMax, this.flying);
 
     const wasGrounded = this.grounded;
     const fallSpeed = this.vel.y;

@@ -12,6 +12,7 @@ import { CloudUpdate } from './update.js';
 import { CityStreamer } from './streamer.js';
 import { HandGestureCamera } from './handcam.js';
 import { SKILLS } from './skills.js';
+import { Mission } from './mission.js';
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get('auto') === '1';
@@ -56,7 +57,7 @@ const state = {
   victory: false,
 };
 
-let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam;
+let scene, camera, renderer, world, city, effects, player, spells, ui, audio, clock, physics, streamer, handCam, mission;
 let cloudUpdate;
 let introTime = 0;
 let frames = 0, fpsTime = 0, qualityStep = 0;
@@ -109,6 +110,7 @@ async function boot() {
     onCut: (b) => {
       if (!state.ready) return;
       streamer?.onBuildingCut?.(b);
+      mission?.onBuildingCut?.(b);
       ui.toast(`${b.name} · 平面切斷`, 'CLEAN CUT');
       ui.updateStats(city.stats());
       updateSkillPanel();
@@ -126,11 +128,17 @@ async function boot() {
     onJump: () => audio.jump(),
     onLand: (intensity) => audio.land(intensity),
     onPause: () => pauseGame(),
+    onFlightState: () => mission?.updateEnergy?.(),
   });
   spells = new SpellSystem({ scene, camera, player, city, effects, audio, ui });
   spells.world = world;
   streamer = new CityStreamer(city, player);
   spells.streamer = streamer;
+  mission = new Mission({
+    scene, camera, player, city, effects, audio, ui,
+    pauseGame, resumeGame,
+  });
+  spells.mission = mission;
   buildFocus();
 
   physics.onImpact = (position, intensity, body) => {
@@ -167,7 +175,7 @@ async function boot() {
   window.__game = {
     get ready() { return state.ready; },
     get state() { return { ...state, stats: city.stats() }; },
-    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer,
+    scene, camera, renderer, city, player, spells, effects, world, physics, audio, ui, streamer, mission,
     stats: () => city.stats(),
     skills: () => ({
       kills: city.stats().totalBuildingsCut,
@@ -408,6 +416,7 @@ function loop(t) {
       world.update(dt, time);
       city.update(dt, player.pos);
       streamer?.update(dt);
+      mission?.update(dt);
       spells.update(dt);
       effects.update(dt);
       const sh = effects.shake.update(dt);

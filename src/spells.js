@@ -146,6 +146,7 @@ export class SpellSystem {
     this.ui = ui;
     this.world = null;
     this.streamer = null;
+    this.mission = null;
     this.slashTex = slashTexture();
     this.hand = new HandModel(camera);
     this.transients = [];
@@ -204,10 +205,15 @@ export class SpellSystem {
       const proxyHit = this.streamer?.raycastProxy(origin, aim, g.reach);
       if (proxyHit) hit = { point: proxyHit.point, building: null };
     }
+    if (!hit) {
+      const towerHit = this.mission?.raycastTower(origin, aim, g.reach);
+      if (towerHit) hit = { point: towerHit.point, building: null };
+    }
     const anchor = hit ? hit.point.clone() : origin.clone().addScaledVector(aim, g.reach);
     this.streamer?.upgradeArea(anchor, 45, 2200);
     this.streamer?.pinVisibleFull(this.camera, g.reach + 30, 2600);
     this.city.beginCutBatch(10);
+    this.mission?.tryTowerHit(normal, anchor, this.camera, g.reach);
 
     this.castPieces = 0;
     this.activeCast = {
@@ -628,6 +634,7 @@ export class SpellSystem {
     this._riftPhase = 'impact';
     this.streamer?.upgradeArea(anchor, 62, 2600);
     this.streamer?.pinVisibleFull(this.camera, 200, 2800);
+    this.mission?.tryTowerHit(new THREE.Vector3(0, 1, 0), anchor, this.camera, 160);
     const impactPoint = new THREE.Vector3(anchor.x, 2.0, anchor.z);
     const result = this.city.cutWithPlane({
       normal: new THREE.Vector3(0, 1, 0),
@@ -867,6 +874,7 @@ export class SpellSystem {
       });
       total += beam.cuts;
       this.schedule(length / speed + 0.04, () => {
+        this.mission?.tryTowerHit(up, new THREE.Vector3(anchor.x, 2, anchor.z), this.camera, 720);
         const proxyCount = this.damageProxyPlane(
           up, new THREE.Vector3(anchor.x, 2, anchor.z), 720, null, 900, 10, color.getHex(), aim
         );
